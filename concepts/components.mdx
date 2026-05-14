@@ -1,0 +1,263 @@
+---
+title: "Components — building blocks of s&box GameObjects"
+description: "How Components add behaviour to GameObjects in s&box — full lifecycle from OnAwake to OnDestroy, attaching in code, and querying with GetComponent."
+keywords: ["component", "gameobject", "lifecycle", "OnAwake", "OnUpdate", "OnFixedUpdate", "sbox"]
+---
+
+**Components** are the building blocks of every s&box game object. A `GameObject` on its own is just a transform in the hierarchy; every piece of functionality — movement, rendering, physics, audio — is provided by one or more components attached to that object. This page covers how components work, their lifecycle callbacks, and how to add and query them from code.
+
+## What is a Component?
+
+`Component` is an abstract C# class. You create behaviour by inheriting from it and overriding the lifecycle methods you need. Components live on a `GameObject` via its `Components` list and share the transform and scene of that object.
+
+```csharp
+public class MyComponent : Component
+{
+    protected override void OnUpdate()
+    {
+        Log.Info( $"Running on {GameObject.Name} every frame" );
+    }
+}
+```
+
+Components that are enabled and whose parent `GameObject` is active will have their update methods called by the engine automatically — no registration required.
+
+## The component lifecycle
+
+The engine calls the following virtual methods in a defined order. Override only the ones you need.
+
+<Steps>
+
+<Step title="OnAwake">
+Called once, the first time the component becomes active. Use this for one-time initialisation that must run before `OnEnabled`.
+
+```csharp
+protected override void OnAwake()
+{
+    // Runs once on first activation.
+    // The GameObject and Scene are guaranteed to be valid here.
+}
+```
+</Step>
+
+<Step title="OnStart">
+Called once before the very first `OnUpdate`, after `OnEnabled`. Use this for anything that depends on other components having finished their `OnAwake`.
+
+```csharp
+protected override void OnStart()
+{
+    // Runs once, just before the first frame update.
+}
+```
+</Step>
+
+<Step title="OnEnabled">
+Called every time the component transitions from inactive to active — either at first activation or after being re-enabled. Runs after `OnAwake` on first activation.
+
+```csharp
+protected override void OnEnabled()
+{
+    // Subscribe to events, start timers, etc.
+}
+```
+</Step>
+
+<Step title="OnUpdate">
+Called every rendered frame while the component is active. `Time.Delta` contains the time in seconds since the last frame.
+
+```csharp
+protected override void OnUpdate()
+{
+    Transform.LocalPosition += Vector3.Forward * Time.Delta * 100f;
+}
+```
+
+<Note>
+`OnUpdate` does not run on a dedicated server. Use `OnFixedUpdate` for simulation logic that must run server-side.
+</Note>
+</Step>
+
+<Step title="OnFixedUpdate">
+Called on a fixed time step that matches the physics tick rate. `Time.Delta` is the fixed interval. Use this for physics forces, networked simulation, and anything that must be deterministic.
+
+```csharp
+protected override void OnFixedUpdate()
+{
+    // Physics-safe, deterministic update.
+}
+```
+</Step>
+
+<Step title="OnDisabled">
+Called when the component becomes inactive — either because `Enabled` was set to `false`, or because an ancestor `GameObject` was disabled.
+
+```csharp
+protected override void OnDisabled()
+{
+    // Unsubscribe from events, stop timers, etc.
+}
+```
+</Step>
+
+<Step title="OnDestroy">
+Called once when the component is permanently destroyed. After this returns, the component's `GameObject` reference is set to `null` and `IsValid` returns `false`. Clean up any unmanaged resources here.
+
+```csharp
+protected override void OnDestroy()
+{
+    // Final cleanup. Don't use the component after this.
+}
+```
+</Step>
+
+</Steps>
+
+### Lifecycle order summary
+
+| Callback | When it runs | Frequency |
+|---|---|---|
+| `OnAwake` | First activation | Once |
+| `OnStart` | Before first `OnUpdate` | Once |
+| `OnEnabled` | Each time component becomes active | Per activation |
+| `OnUpdate` | Every render frame (not on dedicated server) | Per frame |
+| `OnFixedUpdate` | Every physics tick | Per tick |
+| `OnDisabled` | Each time component becomes inactive | Per deactivation |
+| `OnDestroy` | On permanent removal | Once |
+
+## The Enabled and Active properties
+
+`Enabled` is what **you** set. `Active` is what the engine uses. A component is `Active` only when it is enabled **and** every ancestor `GameObject` in the hierarchy is also enabled.
+
+```csharp
+myComponent.Enabled = false; // disable just this component
+
+// Check true active state before doing work
+if ( myComponent.Active )
+{
+    // safe to interact
+}
+```
+
+## Attaching components to a GameObject
+
+<Tabs>
+
+<Tab title="Generic method (recommended)">
+```csharp
+var rb = go.AddComponent<Rigidbody>();
+```
+The component is added, initialised, and enabled in one call.
+</Tab>
+
+<Tab title="Get or add">
+```csharp
+// Returns the existing component, or creates one if absent
+var rb = go.GetOrAddComponent<Rigidbody>();
+```
+</Tab>
+
+<Tab title="Via ComponentList">
+```csharp
+// ComponentList.Create<T> is the underlying method
+var rb = go.Components.Create<Rigidbody>();
+```
+</Tab>
+
+</Tabs>
+
+## Querying components
+
+Use `GetComponent<T>` and related helpers to find components on a `GameObject` or in the surrounding hierarchy.
+
+### On the same object
+
+```csharp
+// Get the first enabled component of type T on this object
+var renderer = go.GetComponent<ModelRenderer>();
+
+// Include disabled components
+var renderer = go.GetComponent<ModelRenderer>( includeDisabled: true );
+
+// Get all components of type T on this object
+foreach ( var col in go.GetComponents<Collider>() )
+{
+    Log.Info( col );
+}
+```
+
+### Searching up and down the hierarchy
+
+```csharp
+// Search this object and all ancestors
+var health = go.GetComponentInParent<HealthComponent>();
+
+// Search this object and all descendants
+var gun   = go.GetComponentInChildren<GunComponent>();
+
+// Get all matching components in descendants
+var allLights = go.GetComponentsInChildren<Light>();
+```
+
+### Using FindMode for fine-grained control
+
+`Components.GetAll<T>(FindMode)` accepts a `FindMode` flags enum that lets you combine search scope and enabled state:
+
+```csharp
+// Enabled components in self and all descendants
+var results = go.Components.GetAll<Collider>( FindMode.EnabledInSelfAndDescendants );
+
+// Everything (enabled + disabled) in self and ancestors
+var results = go.Components.GetAll<AudioSource>( FindMode.EverythingInSelfAndAncestors );
+```
+
+<Tip>
+`GetComponent<T>` and `GetComponentInChildren<T>` are the most readable options for common cases. Drop down to `Components.GetAll<T>(FindMode)` when you need precise control over scope or enabled state.
+</Tip>
+
+### TryGet pattern
+
+```csharp
+if ( go.Components.TryGet<Rigidbody>( out var rb ) )
+{
+    rb.Velocity = Vector3.Up * 400f;
+}
+```
+
+## Destroying a component
+
+`Destroy()` removes just the component, leaving the `GameObject` and other components intact. To destroy the whole object, call `DestroyGameObject()`.
+
+```csharp
+myComponent.Destroy();       // remove this component only
+myComponent.DestroyGameObject(); // remove the whole GameObject
+```
+
+## Component flags
+
+`ComponentFlags` control serialisation and networking behaviour:
+
+| Flag | Effect |
+|---|---|
+| `Hidden` | Component is not shown in the editor inspector |
+| `NotSaved` | Component is not saved to disk |
+| `NotNetworked` | Component is excluded from the network scene snapshot |
+| `NotCloned` | Component is skipped when cloning the `GameObject` |
+
+```csharp
+// Hide this component from the inspector at runtime
+Flags = ComponentFlags.Hidden;
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+
+<Card title="Scene and GameObject" icon="cube" href="/concepts/scene-gameobject">
+Review how GameObjects are structured and found in the scene.
+</Card>
+
+<Card title="Prefabs" icon="copy" href="/concepts/prefabs">
+Package configured GameObjects into reusable prefab assets.
+</Card>
+
+</CardGroup>

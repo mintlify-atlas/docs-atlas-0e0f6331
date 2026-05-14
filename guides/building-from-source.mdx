@@ -1,0 +1,88 @@
+---
+title: "Compile s&box from source: clone, build, and run"
+description: "Step-by-step guide to cloning the s&box repository, installing prerequisites, running Bootstrap.bat, and launching the engine you built locally."
+keywords: ["s&box", "build from source", "compile", "Bootstrap.bat", "Visual Studio", ".NET 10", "SboxBuild"]
+---
+
+Building s&box from source lets you compile the engine yourself, inspect the internals, and contribute changes back to the project. This page walks you through every step — from installing the required tools to running the editor binary you just built.
+
+<Note>
+  If your goal is to create games rather than modify the engine itself, install s&box directly from [Steam](https://store.steampowered.com/app/590830/sbox/) instead. This repository is intended for contributors and advanced users.
+</Note>
+
+## Prerequisites
+
+You need three tools installed on Windows before you begin:
+
+<CardGroup cols={3}>
+  <Card title="Git" icon="code-branch" href="https://git-scm.com/install/windows">
+    Version control. Required to clone the repository.
+  </Card>
+  <Card title="Visual Studio 2022+" icon="laptop-code" href="https://visualstudio.microsoft.com/">
+    C++ and C# build toolchain. Install the **Desktop development with C++** and **.NET desktop development** workloads.
+  </Card>
+  <Card title=".NET 10 SDK" icon="layer-group" href="https://dotnet.microsoft.com/en-us/download">
+    Required to run the build tooling and compile C# code.
+  </Card>
+</CardGroup>
+
+## Building the engine
+
+<Steps>
+  <Step title="Clone the repository">
+    Open a terminal and clone the public repository from GitHub:
+
+    ```bash
+    git clone https://github.com/Facepunch/sbox-public.git
+    ```
+
+    This downloads the engine source and all build configuration files into a new `sbox-public` directory.
+  </Step>
+
+  <Step title="Run Bootstrap.bat">
+    Navigate into the cloned directory and run the bootstrap script:
+
+    ```bat
+    Bootstrap.bat
+    ```
+
+    This script runs three build stages in sequence using the `SboxBuild` tool:
+
+    ```bat
+    dotnet run --project .\engine\Tools\SboxBuild\SboxBuild.csproj -- build --config Developer
+    dotnet run --project .\engine\Tools\SboxBuild\SboxBuild.csproj -- build-shaders
+    dotnet run --project .\engine\Tools\SboxBuild\SboxBuild.csproj -- build-content
+    ```
+
+    - **`build --config Developer`** — compiles the engine in developer configuration
+    - **`build-shaders`** — compiles all engine shaders
+    - **`build-content`** — packages engine content assets
+
+    <Tip>
+      The first run can take several minutes as it downloads dependencies and compiles everything from scratch. Subsequent builds are faster.
+    </Tip>
+  </Step>
+
+  <Step title="Run the engine">
+    Once the build completes, the game and editor binaries are placed in the `game/` folder. Launch the editor from there to verify everything compiled correctly.
+  </Step>
+</Steps>
+
+## License notes
+
+The s&box engine source code is licensed under the **MIT License**.
+
+<Warning>
+  Certain native binaries in `game/bin` are **not** covered by the MIT license. They are distributed under the s&box EULA — you must agree to those terms to use them. Third-party components under `game/thirdpartylegalnotices` remain subject to their original licenses.
+</Warning>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Contributing" icon="code-pull-request" href="/guides/contributing">
+    Learn how to report bugs, request features, and submit pull requests.
+  </Card>
+  <Card title="Scripting basics" icon="code" href="/guides/scripting-basics">
+    Start writing C# components once you have the engine running.
+  </Card>
+</CardGroup>

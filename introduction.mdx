@@ -1,0 +1,84 @@
+---
+title: "What is s&box? Game Engine Overview and Key Features"
+description: "s&box is a modern game engine built on Valve's Source 2 and .NET 10, offering component-based scenes, C# scripting, hot-reloading, and built-in multiplayer."
+keywords: ['s&box', 'game engine', 'source 2', '.net', 'facepunch', 'overview']
+---
+
+s&box is a modern game engine built on Valve's Source 2 rendering pipeline and the latest .NET technology. It gives you a component-based scene system, real-time C# hot-reloading, integrated multiplayer networking, and a polished visual editor — all in one package. This page covers what s&box is, why you might choose it, and where to go next.
+
+## What s&box is
+
+s&box combines Source 2 — the engine behind games like Half-Life: Alyx and Dota 2 — with modern .NET 10 and C#. The result is a game engine where rendering quality, scripting ergonomics, and multiplayer support are all first-class concerns.
+
+Games run as packages: you write C# components that attach to GameObjects in a scene, and the editor compiles and reloads your code in real time without restarting the engine. When you're ready, you publish your game to the s&box platform so anyone can play it.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Component-based scenes" icon="cubes">
+    Every game object in a scene carries a set of components. Components are C# classes that extend `Component` and override lifecycle methods such as `OnStart`, `OnUpdate`, and `OnFixedUpdate`.
+  </Card>
+  <Card title="Real-time hot-reloading" icon="bolt">
+    Save a C# file and your changes appear in the running editor immediately. State is preserved across reloads so you can iterate without losing progress.
+  </Card>
+  <Card title="Built-in multiplayer" icon="network-wired">
+    Synchronize state across clients with `[Sync]` properties and call remote methods with `Rpc.Broadcast()`. The networking layer is built into the engine, not a third-party add-on.
+  </Card>
+  <Card title="Visual Action Graphs" icon="diagram-project">
+    Connect logic nodes in a graph without writing code. Action Graphs are stored in the scene and can call into C# components, making them useful for designers and prototyping.
+  </Card>
+  <Card title="Source 2 rendering" icon="display">
+    Access PBR materials, dynamic lighting, post-processing, and the full Source 2 shader system. Custom HLSL shaders slot into the same pipeline.
+  </Card>
+  <Card title="HTML/Razor UI" icon="window-restore">
+    Build HUDs and menus using Razor components and CSS — the same pattern as ASP.NET Blazor. The UI system renders in-engine alongside your 3D scene.
+  </Card>
+</CardGroup>
+
+## Who s&box is for
+
+s&box targets developers who want:
+
+- **Fast iteration** — hot-reload and an in-engine editor mean fewer round-trips between your IDE and the game.
+- **Multiplayer out of the box** — the networking system is part of the engine, not bolted on after the fact.
+- **A familiar language** — all game logic is C# running on .NET 10. You can use NuGet packages, async/await, and the full .NET standard library.
+- **Source 2 visuals** — physically-based rendering without building a custom renderer.
+
+<Note>
+  s&box is not a general-purpose engine shipped as a standalone product. Games are published to and run through the s&box platform. The editor is Windows-only and available via Steam.
+</Note>
+
+## How the engine is structured
+
+At runtime, everything lives in a `Scene`. A scene is a hierarchy of `GameObject` nodes, each carrying zero or more `Component` instances. The static `Game` class exposes global state — `Game.ActiveScene`, `Game.IsPlaying`, `Game.IsEditor` — that components can read to branch on context.
+
+```csharp
+// Check whether code is running in the editor or in a live game
+if (Game.IsEditor)
+{
+    // editor-only logic
+}
+```
+
+Components communicate through direct references, the `Components.Get<T>()` query API, tags, and the networking system.
+
+## Licensing
+
+The s&box engine source code is licensed under the [MIT License](https://github.com/Facepunch/sbox-public/blob/main/LICENSE.md). Certain native binaries in `game/bin` are distributed under the s&box EULA. Third-party components retain their original licenses; see `game/thirdpartylegalnotices` in the repository.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/getting-started/installation">
+    Install s&box via Steam or build the engine from source.
+  </Card>
+  <Card title="Your first project" icon="rocket" href="/getting-started/first-project">
+    Create a project, add a scene, and run your first game.
+  </Card>
+  <Card title="Scene & GameObjects" icon="sitemap" href="/concepts/scene-gameobject">
+    Understand the hierarchy that every s&box game is built on.
+  </Card>
+  <Card title="Components" icon="puzzle-piece" href="/concepts/components">
+    Write C# components and wire up lifecycle callbacks.
+  </Card>
+</CardGroup>

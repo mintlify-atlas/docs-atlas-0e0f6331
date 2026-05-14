@@ -1,0 +1,413 @@
+---
+title: "Component base class — s&box scripting API reference"
+description: "API reference for the s&box Component base class: OnAwake, OnStart, OnUpdate, OnFixedUpdate, Enabled, Active, Tags, Destroy, and ComponentFlags."
+keywords: ["s&box", "Component", "OnAwake", "OnStart", "OnUpdate", "OnFixedUpdate", "OnEnabled", "OnDisabled", "OnDestroy", "lifecycle", "scripting"]
+---
+
+`Component` is the abstract base class for all s&box game scripts. You attach components to `GameObject`s to give them behaviour. The engine calls lifecycle methods on your component at the right moment — `OnAwake` once at startup, `OnEnabled` and `OnDisabled` when the active state changes, `OnUpdate` every frame, and so on. This page documents every public and protected member you can override or use.
+
+<Note>
+  Your own components inherit from `Component` (or a subclass). You never instantiate `Component` directly — use `go.AddComponent<T>()` or `go.GetOrAddComponent<T>()`.
+</Note>
+
+## Declaring a component
+
+```csharp
+using Sandbox;
+
+public sealed class MyComponent : Component
+{
+    [Property]
+    public float Speed { get; set; } = 200f;
+
+    protected override void OnAwake()
+    {
+        Log.Info($"Awake on {GameObject.Name}");
+    }
+
+    protected override void OnUpdate()
+    {
+        Transform.World = Transform.World.WithPosition(
+            Transform.World.Position + Vector3.Forward * Speed * Time.Delta
+        );
+    }
+}
+```
+
+---
+
+## Core properties
+
+<ResponseField name="GameObject" type="GameObject">
+  The `GameObject` this component belongs to. Accessing any component property before the component is attached (i.e. before the engine calls `OnAwake`) will give you `null`.
+</ResponseField>
+
+<ResponseField name="Scene" type="Scene">
+  Shortcut for `GameObject.Scene`. The scene this component lives in.
+</ResponseField>
+
+<ResponseField name="Transform" type="GameTransform">
+  Shortcut for `GameObject.Transform`. Position, rotation, and scale of the owning `GameObject`.
+
+  ```csharp
+  // Move the object upward every frame
+  Transform.World = Transform.World.WithPosition(Transform.World.Position + Vector3.Up * Time.Delta);
+  ```
+</ResponseField>
+
+<ResponseField name="Components" type="ComponentList">
+  Shortcut for `GameObject.Components`. The component list of the owning `GameObject`.
+</ResponseField>
+
+<ResponseField name="Tags" type="ITagSet">
+  Shortcut for `GameObject.Tags`. The tag set of the owning `GameObject`.
+</ResponseField>
+
+<ResponseField name="Enabled" type="bool">
+  The enable state of this component. Setting `Enabled = false` does not destroy the component — it pauses lifecycle callbacks. The component stays attached to the `GameObject`.
+
+  <Note>
+    `Enabled` tells you what the component *wants* to be. Use `Active` to determine whether the component is *actually* ticking (i.e. the `GameObject` hierarchy is also enabled).
+  </Note>
+</ResponseField>
+
+<ResponseField name="Active" type="bool">
+  `true` when this component is enabled *and* all ancestor `GameObject`s are enabled. Only `Active` components receive `OnUpdate`, `OnFixedUpdate`, and similar callbacks.
+</ResponseField>
+
+<ResponseField name="IsValid" type="bool">
+  `true` when this component is still attached to a `GameObject` and belongs to a scene. Returns `false` after `Destroy()` has been called.
+</ResponseField>
+
+<ResponseField name="Flags" type="ComponentFlags">
+  Bitmask of `ComponentFlags` controlling serialisation and editor behaviour. See [ComponentFlags](#componentflags).
+</ResponseField>
+
+<ResponseField name="Task" type="TaskSource">
+  A `TaskSource` whose token is automatically cancelled when the component's `GameObject` is disabled or destroyed. Use for `async` code that should stop cleanly.
+
+  ```csharp
+  protected override async void OnAwake()
+  {
+      await Task.DelaySeconds(2f);
+      if (!this.IsValid()) return; // cancelled if destroyed during wait
+      Log.Info("2 seconds have passed");
+  }
+  ```
+</ResponseField>
+
+---
+
+## Lifecycle methods
+
+Lifecycle methods are called by the engine in a deterministic order. Override only what you need.
+
+<Tabs>
+  <Tab title="Flow diagram">
+    ```
+    Attached to active GameObject
+           │
+           ▼
+        OnAwake()          ← called once, on first activation
+           │
+           ▼
+        OnEnabled()        ← called when becoming active
+           │
+           ▼
+        OnStart()          ← called before the first OnUpdate()
+           │
+    ┌──────┴──────┐
+    │             │
+    ▼             ▼
+    OnUpdate()   OnFixedUpdate()   ← called each frame / fixed step
+    (every frame) (fixed interval)
+    │
+    ▼
+    OnPreRender()          ← called before the scene is rendered
+    │
+    ▼
+    OnDisabled()           ← called when becoming inactive
+    │
+    ▼
+    OnDestroy()            ← called once when destroyed
+    ```
+  </Tab>
+  <Tab title="Method reference">
+    | Method | When called |
+    |---|---|
+    | `OnAwake()` | Once, the first time the component becomes active |
+    | `OnEnabled()` | Every time the component transitions to active |
+    | `OnStart()` | Before the first `OnUpdate()` after becoming active |
+    | `OnUpdate()` | Every frame while active (not on dedicated servers) |
+    | `OnFixedUpdate()` | At a fixed physics interval while active |
+    | `OnPreRender()` | Before the scene is rendered (not on dedicated servers) |
+    | `OnDisabled()` | Every time the component transitions to inactive |
+    | `OnDestroy()` | Once, just before the component is removed |
+  </Tab>
+</Tabs>
+
+---
+
+### OnAwake
+
+```csharp
+protected virtual void OnAwake()
+```
+
+Called exactly once, the first time this component becomes active. Use it for one-time initialisation that requires the `GameObject` and scene to be present — equivalent to a constructor, but with the guarantee that the scene is ready.
+
+<Tip>
+  `OnAwake` fires before `OnEnabled`. If you disable a component and re-enable it, `OnEnabled` fires again but `OnAwake` does not.
+</Tip>
+
+---
+
+### OnEnabled
+
+```csharp
+protected virtual void OnEnabled()
+```
+
+Called each time this component transitions from inactive to active. This includes the initial activation after `OnAwake`. Use it to register for events, start coroutines, or set up state that must be torn down in `OnDisabled`.
+
+---
+
+### OnStart
+
+```csharp
+protected virtual void OnStart()
+```
+
+Called once before the first `OnUpdate`, after `OnEnabled`. Runs at the start of the first frame the component is active. Use it for logic that depends on other components having completed their `OnAwake` and `OnEnabled` calls.
+
+---
+
+### OnUpdate
+
+```csharp
+protected virtual void OnUpdate()
+```
+
+Called every frame while the component is active. `Time.Delta` gives the elapsed seconds since the last frame. Not called on dedicated servers.
+
+```csharp
+protected override void OnUpdate()
+{
+    // Rotate 90 degrees per second around the up axis
+    Transform.World = Transform.World.WithRotation(
+        Transform.World.Rotation * Rotation.FromAxis(Vector3.Up, 90f * Time.Delta)
+    );
+}
+```
+
+---
+
+### OnFixedUpdate
+
+```csharp
+protected virtual void OnFixedUpdate()
+```
+
+Called at a fixed time step matching the physics simulation rate. `Time.Delta` is the fixed step duration. Use for physics manipulation and anything that must be framerate-independent.
+
+```csharp
+protected override void OnFixedUpdate()
+{
+    // Apply force in physics step
+    var rb = GetComponent<Rigidbody>();
+    rb?.ApplyForce(Vector3.Up * 500f);
+}
+```
+
+---
+
+### OnPreRender
+
+```csharp
+protected virtual void OnPreRender()
+```
+
+Called once per frame before the scene is rendered, while the component is active. Not called on dedicated servers. Use it to update scene objects (e.g. `SceneModel`) that must be in sync with transforms before the draw call.
+
+---
+
+### OnDisabled
+
+```csharp
+protected virtual void OnDisabled()
+```
+
+Called each time this component transitions from active to inactive. Mirror `OnEnabled` — tear down anything set up there (event subscriptions, etc.).
+
+---
+
+### OnDestroy
+
+```csharp
+protected virtual void OnDestroy()
+```
+
+Called once, just before this component is detached from its `GameObject` and discarded. After this method returns, `IsValid` is `false`.
+
+---
+
+### OnValidate
+
+```csharp
+protected virtual void OnValidate()
+```
+
+Called after deserialization and when a `[Property]` is changed in the editor. Use it to clamp values, recalculate derived state, or update visual representations in response to property edits.
+
+---
+
+### OnParentChanged
+
+```csharp
+protected virtual void OnParentChanged(GameObject oldParent, GameObject newParent)
+```
+
+Called when the parent `GameObject` changes. Useful for components that cache a reference to the parent or need to adjust their state based on hierarchy position.
+
+---
+
+### OnParentDestroy
+
+```csharp
+public virtual void OnParentDestroy()
+```
+
+Called when the parent `GameObject` is being destroyed. Override to re-parent or clean up before the parent disappears.
+
+---
+
+### OnTagsChanged
+
+```csharp
+protected virtual void OnTagsChanged()
+```
+
+Called whenever tags on this `GameObject` or any ancestor change.
+
+---
+
+## Invoke (delayed callback)
+
+```csharp
+public async void Invoke(float secondsDelay, Action action, CancellationToken ct = default)
+```
+
+Calls `action` after `secondsDelay` seconds. The callback is silently dropped if the component is no longer active or the `CancellationToken` is cancelled.
+
+```csharp
+// Self-destruct after 5 seconds
+protected override void OnAwake()
+{
+    Invoke(5f, () => GameObject.Destroy());
+}
+```
+
+---
+
+## Component access shortcuts
+
+All of these are convenience wrappers around `Components`. See [GameObject — component methods](/api/gameobject#component-methods) for the full parameter documentation; the signatures are identical.
+
+```csharp
+public T AddComponent<T>(bool startEnabled = true) where T : Component, new()
+public T GetOrAddComponent<T>(bool startEnabled = true) where T : Component, new()
+public T GetComponent<T>(bool includeDisabled = false)
+public IEnumerable<T> GetComponents<T>(bool includeDisabled = false)
+public T GetComponentInChildren<T>(bool includeDisabled = false, bool includeSelf = true)
+public IEnumerable<T> GetComponentsInChildren<T>(bool includeDisabled = false, bool includeSelf = true)
+public T GetComponentInParent<T>(bool includeDisabled = false, bool includeSelf = true)
+public IEnumerable<T> GetComponentsInParent<T>(bool includeDisabled = false, bool includeSelf = true)
+```
+
+---
+
+## Destroying a component
+
+### Destroy
+
+```csharp
+public void Destroy()
+```
+
+Removes this component from its `GameObject`. `OnDisabled` then `OnDestroy` are both called. After this call, `IsValid` returns `false`.
+
+<Warning>
+  `Destroy()` only removes the component, not the entire `GameObject`. To destroy the `GameObject`, call `DestroyGameObject()` or `GameObject.Destroy()`.
+</Warning>
+
+---
+
+### DestroyGameObject
+
+```csharp
+public void DestroyGameObject()
+```
+
+Convenience shortcut for `GameObject?.Destroy()`. Destroys the owning `GameObject` and all of its children and components.
+
+---
+
+## ComponentFlags
+
+`ComponentFlags` is a bitmask you can set on `component.Flags` to control engine behaviour.
+
+<ResponseField name="Hidden" type="flag">
+  Hides this component in the editor's component inspector.
+</ResponseField>
+
+<ResponseField name="NotSaved" type="flag">
+  This component is not serialised to disk when the scene is saved.
+</ResponseField>
+
+<ResponseField name="NotNetworked" type="flag">
+  This component is excluded from the networked scene snapshot.
+</ResponseField>
+
+<ResponseField name="NotCloned" type="flag">
+  This component is skipped when the `GameObject` is cloned via `Clone()`.
+</ResponseField>
+
+<ResponseField name="ShowAdvancedProperties" type="flag">
+  Shows advanced (normally hidden) properties in the component inspector.
+</ResponseField>
+
+```csharp
+// Mark a component as hidden and non-serialised
+component.Flags = ComponentFlags.Hidden | ComponentFlags.NotSaved;
+```
+
+---
+
+## Action Graph event hooks
+
+The following `[Property]` callbacks let you wire Action Graph nodes directly to component events without subclassing:
+
+| Property | Fires when |
+|---|---|
+| `OnComponentEnabled` | Component becomes active |
+| `OnComponentStart` | First frame after becoming active |
+| `OnComponentUpdate` | Every frame while active |
+| `OnComponentFixedUpdate` | Every physics step while active |
+| `OnComponentDisabled` | Component becomes inactive |
+| `OnComponentDestroy` | Component is destroyed |
+
+---
+
+## See also
+
+<CardGroup cols={3}>
+  <Card title="GameObject" icon="cube" href="/api/gameobject">
+    The object that components attach to.
+  </Card>
+  <Card title="Scene" icon="layer-group" href="/api/scene">
+    The scene container; use `Scene.GetAll<T>()` to find components across the whole scene.
+  </Card>
+  <Card title="Scripting basics" icon="code" href="/guides/scripting-basics">
+    Practical guide to writing and attaching components.
+  </Card>
+</CardGroup>

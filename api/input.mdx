@@ -1,0 +1,235 @@
+---
+title: 'Input system API — actions, analog, keyboard, and gamepad'
+description: 'Complete reference for the s&box Input class: Pressed, Down, Released, AnalogLook, AnalogMove, MouseDelta, MouseWheel, keyboard queries, and VR input.'
+keywords: ['Input', 'Pressed', 'Down', 'Released', 'AnalogLook', 'AnalogMove', 'MouseDelta', 'keyboard', 'gamepad', 'VR']
+---
+
+The `Input` static class is the primary way to read player input in s&box. It provides action-based queries (`Down`, `Pressed`, `Released`), analog values for movement and camera look, raw mouse and wheel deltas, direct keyboard key queries via `Input.Keyboard`, and VR controller data via `Input.VR`.
+
+<Note>
+  All input queries return `false` or `default` when `Input.Suppressed` is
+  `true` (e.g. when a UI panel has focus) or when running headless.
+</Note>
+
+## Action queries
+
+Actions are named bindings defined in the game's **Input Settings** asset. The default action set covers common gameplay verbs. Use the action name string to query state.
+
+<ResponseField name="Input.Down(string action)" type="bool">
+  Returns `true` while the action is held. Call this every tick to check a continuous hold.
+
+  <Expandable title="Parameters">
+    <ParamField path="action" type="string" required>
+      Name of the input action (case-insensitive), e.g. `"Jump"` or `"Attack1"`.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="Input.Pressed(string action)" type="bool">
+  Returns `true` on the first tick the action transitions from released to held — i.e. the press edge. Use this for one-shot events like firing a weapon.
+</ResponseField>
+
+<ResponseField name="Input.Released(string action)" type="bool">
+  Returns `true` on the first tick the action transitions from held to released — the release edge.
+</ResponseField>
+
+<ResponseField name="Input.SetAction(string action, bool down)" type="void">
+  Programmatically activates or deactivates an action. Useful for AI or replay systems that synthesize input.
+</ResponseField>
+
+<ResponseField name="Input.Clear(string action)" type="void">
+  Clears a single action so it is no longer considered pressed. Equivalent to `SetAction( action, false )`.
+</ResponseField>
+
+<ResponseField name="Input.ClearActions()" type="void">
+  Clears all current and previous action states so no actions are active this tick.
+</ResponseField>
+
+<ResponseField name="Input.ReleaseActions()" type="void">
+  Releases all actions and resets accumulated press state. Unlike `ClearActions`, the actions will not re-activate until the player physically presses them again.
+</ResponseField>
+
+<ResponseField name="Input.ReleaseAction(string name)" type="void">
+  Releases a single action and resets its accumulated press state.
+</ResponseField>
+
+## Default actions
+
+Games that do not define a custom input settings asset receive the following defaults:
+
+| Group | Action | Default Key | Gamepad |
+|-------|--------|-------------|---------|
+| Movement | `Forward` | W | — |
+| Movement | `Backward` | S | — |
+| Movement | `Left` | A | — |
+| Movement | `Right` | D | — |
+| Movement | `Jump` | Space | A Button |
+| Movement | `Run` | Shift | Left Stick Click |
+| Movement | `Walk` | Alt | — |
+| Movement | `Duck` | Ctrl | B Button |
+| Actions | `Attack1` | Mouse1 | Right Trigger |
+| Actions | `Attack2` | Mouse2 | Left Trigger |
+| Actions | `Reload` | R | X Button |
+| Actions | `Use` | E | Y Button |
+| Inventory | `Slot1`–`Slot0` | 1–0 | D-pad |
+| Inventory | `SlotPrev` / `SlotNext` | Mouse4 / Mouse5 | Bumpers |
+| Misc | `View` | C | Right Stick Click |
+| Misc | `Voice` | V | — |
+| Misc | `Drop` | G | — |
+| Misc | `Flashlight` | F | D-pad Up |
+| Misc | `Score` | Tab | Left Menu |
+| Misc | `Menu` | Q | Right Menu |
+| Misc | `Chat` | Enter | — |
+
+## Analog values
+
+<ResponseField name="Input.AnalogLook" type="Angles">
+  The look delta for this tick, already scaled by `Preferences.Sensitivity`. Pitch and yaw are non-zero only when the mouse cursor is hidden. Respect `Preferences.InvertMousePitch` and `Preferences.InvertMouseYaw` — these are applied automatically.
+
+  Write to this property inside a `BuildInput` override to override the look value before it is consumed by the camera.
+</ResponseField>
+
+<ResponseField name="Input.AnalogMove" type="Vector3">
+  A unit movement vector derived from the `Forward`, `Backward`, `Left`, and `Right` actions plus any analog gamepad joystick input. Components are in the range `[-1, 1]`.
+
+  Write to this property to override movement direction.
+</ResponseField>
+
+<ResponseField name="Input.MouseDelta" type="Vector2">
+  Raw mouse movement in pixels since the last frame. Not sensitivity-scaled. Use `AnalogLook` for a sensitivity-corrected look delta.
+</ResponseField>
+
+<ResponseField name="Input.MouseWheel" type="Vector2">
+  Scroll wheel delta. `Y` is the primary scroll axis; `X` is horizontal scroll.
+</ResponseField>
+
+<ResponseField name="Input.MouseCursorVisible" type="bool">
+  `true` when the OS cursor is visible, typically because a UI panel has focus. When `true`, `AnalogLook` is zeroed automatically.
+</ResponseField>
+
+<ResponseField name="Input.MotionData" type="InputMotionData">
+  Motion sensor data (gyroscope/accelerometer) from supported controllers: DualShock 4+, Nintendo Switch controllers, Steam Controller, and Steam Deck. Check whether the current controller supports motion before relying on this value.
+</ResponseField>
+
+## Controller state
+
+<ResponseField name="Input.UsingController" type="bool">
+  Returns `true` when the most recent button press came from a gamepad rather than a keyboard or mouse. Use this to switch HUD prompts between keyboard and controller glyphs.
+</ResponseField>
+
+<ResponseField name="Input.EscapePressed" type="bool">
+  `true` when Escape was pressed this frame. You can set this to `false` to consume the event and prevent the default menu toggle.
+</ResponseField>
+
+<ResponseField name="Input.VR" type="VRInput">
+  Access to VR-specific controller input. Returns `VRInput.Current`.
+</ResponseField>
+
+## Action discovery
+
+<ResponseField name="Input.ActionNames" type="IEnumerable&lt;string&gt;">
+  All action names registered by the current game's input settings.
+</ResponseField>
+
+<ResponseField name="Input.GetActions()" type="IEnumerable&lt;InputAction&gt;">
+  Returns a copy of all registered `InputAction` definitions including their name, keyboard code, and gamepad code.
+</ResponseField>
+
+<ResponseField name="Input.GetGroupName(string action)" type="string">
+  Returns the group name (e.g. `"Movement"`, `"Actions"`) for the given action name.
+</ResponseField>
+
+<ResponseField name="Input.GetButtonOrigin(string name, bool ignoreController)" type="string">
+  Returns the user-facing label for the button bound to the given action. Returns the gamepad button name when a controller is active, otherwise the local keyboard key name (e.g. `"SPACE"` or `"A Button"`).
+
+  <Expandable title="Parameters">
+    <ParamField path="name" type="string" required>
+      Name of the input action.
+    </ParamField>
+    <ParamField path="ignoreController" type="bool">
+      When `true`, always returns the keyboard binding even if a controller is connected.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+## Input.Keyboard
+
+`Input.Keyboard` lets you query raw physical key state independently of the action system. Use it when you need to detect a specific key that is not mapped to a game action.
+
+<ResponseField name="Input.Keyboard.Down(string keyName)" type="bool">
+  Returns `true` while the physical key is held. `keyName` is a string like `"space"`, `"a"`, `"ctrl"`, or `"mouse1"`.
+</ResponseField>
+
+<ResponseField name="Input.Keyboard.Pressed(string keyName)" type="bool">
+  Returns `true` on the first tick the key transitions from released to held.
+</ResponseField>
+
+<ResponseField name="Input.Keyboard.Released(string keyName)" type="bool">
+  Returns `true` on the first tick the key transitions from held to released.
+</ResponseField>
+
+## Usage examples
+
+<CodeGroup>
+
+```csharp Action queries
+protected override void OnUpdate()
+{
+    // One-shot jump
+    if ( Input.Pressed( "Jump" ) )
+    {
+        ApplyJumpImpulse();
+    }
+
+    // Continuous crouch hold
+    if ( Input.Down( "Duck" ) )
+    {
+        SetCrouch( true );
+    }
+
+    // Release event
+    if ( Input.Released( "Duck" ) )
+    {
+        SetCrouch( false );
+    }
+}
+```
+
+```csharp Analog look and move
+protected override void OnUpdate()
+{
+    // Rotate camera by the sensitivity-scaled look delta
+    EyeAngles += Input.AnalogLook;
+
+    // Move based on analog direction
+    var wishDir = EyeAngles.WithPitch( 0 ).RotateVector( Input.AnalogMove );
+}
+```
+
+```csharp Raw keyboard
+// Detect a key not defined as an action
+if ( Input.Keyboard.Pressed( "f1" ) )
+{
+    ToggleDebugOverlay();
+}
+```
+
+```csharp Controller glyph switching
+// Swap HUD prompt based on input device
+var prompt = Input.UsingController
+    ? "Press A to jump"
+    : $"Press {Input.GetButtonOrigin( "Jump" )} to jump";
+```
+
+</CodeGroup>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Input guide" icon="gamepad" href="/guides/input">
+    How to set up input actions, custom bindings, and action graphs.
+  </Card>
+  <Card title="Game class" icon="gamepad" href="/api/game-class">
+    Global game state including `IsEditor` and session management.
+  </Card>
+</CardGroup>

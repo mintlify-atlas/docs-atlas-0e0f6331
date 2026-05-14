@@ -1,0 +1,220 @@
+---
+title: "CharacterController — s&box movement API reference"
+description: "API reference for s&box CharacterController: capsule dimensions, Velocity, IsOnGround, Move, Punch, Accelerate, ApplyFriction, and ground detection."
+keywords: ["charactercontroller", "character controller", "movement", "velocity", "isonground", "jump", "sbox", "physics"]
+---
+
+`CharacterController` provides collision-constrained movement without a full physics simulation. Unlike `Rigidbody`, it is not affected by forces — it only moves when you explicitly call `Move()` or `MoveTo()`. This makes it ideal for player characters where you want precise, predictable motion. This page covers all properties and methods available on `CharacterController`.
+
+<Note>
+`CharacterController` requires no collider sibling — it builds its own capsule trace shape internally using `Radius` and `Height`.
+</Note>
+
+## Adding a character controller
+
+```csharp
+var go = new GameObject( "Player" );
+var cc = go.Components.Create<CharacterController>();
+cc.Radius = 16;
+cc.Height = 64;
+cc.StepHeight = 18;
+```
+
+## Properties
+
+### Capsule shape
+
+<ResponseField name="Radius" type="float" default="16">
+  The radius of the controller's capsule in world units. Range 0–200.
+</ResponseField>
+
+<ResponseField name="Height" type="float" default="64">
+  The total height of the controller's capsule in world units. Range 0–200.
+</ResponseField>
+
+<ResponseField name="BoundingBox" type="BBox">
+  Read-only. The local bounding box of the capsule derived from `Radius` and `Height`. Spans `(-Radius, -Radius, 0)` to `(Radius, Radius, Height)`.
+</ResponseField>
+
+### Movement parameters
+
+<ResponseField name="StepHeight" type="float" default="18">
+  Maximum height of a step or ledge the controller can climb automatically. Range 0–50.
+</ResponseField>
+
+<ResponseField name="GroundAngle" type="float" default="45">
+  Maximum surface angle (in degrees) that is considered walkable ground. Surfaces steeper than this are treated as walls. Range 0–90.
+</ResponseField>
+
+<ResponseField name="Acceleration" type="float" default="10">
+  The acceleration rate used by `Accelerate()`. Higher values make the character reach target velocity faster. Range 0–64.
+</ResponseField>
+
+<ResponseField name="Bounciness" type="float" default="0.3">
+  How much velocity is reflected when the controller hits a wall mid-air. `0` stops dead on impact; `1` is a full elastic bounce. Range 0–1.
+</ResponseField>
+
+### State
+
+<ResponseField name="Velocity" type="Vector3">
+  Current velocity of the character in world units per second. Synchronized over the network via `[Sync]`. Set this directly to override movement.
+</ResponseField>
+
+<ResponseField name="IsOnGround" type="bool">
+  `true` when the controller is standing on a walkable surface. Synchronized via `[Sync]`. Updated every time `Move()` is called.
+</ResponseField>
+
+<ResponseField name="GroundObject" type="GameObject">
+  The `GameObject` the controller is currently standing on, or `null` if airborne.
+</ResponseField>
+
+<ResponseField name="GroundCollider" type="Collider">
+  The specific `Collider` the controller is standing on, or `null` if airborne.
+</ResponseField>
+
+### Collision filtering
+
+<ResponseField name="UseCollisionRules" type="bool" default="false">
+  When `true`, collision filtering uses the project's collision rules applied to the `GameObject`'s tags. When `false`, `IgnoreLayers` is used instead.
+</ResponseField>
+
+<ResponseField name="IgnoreLayers" type="TagSet">
+  Tags of objects the controller should pass through. Only active when `UseCollisionRules` is `false`.
+</ResponseField>
+
+## Methods
+
+### Movement
+
+<ResponseField name="Move()" type="void">
+  Advances the character by the current `Velocity` over `Time.Delta`, resolving collisions and stepping up surfaces. Calls `CategorizePosition()` internally to update `IsOnGround`. Call this once per `OnFixedUpdate`.
+
+  ```csharp
+  protected override void OnFixedUpdate()
+  {
+      Controller.Velocity += Vector3.Down * 800 * Time.Delta; // gravity
+      Controller.Move();
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="MoveTo( Vector3 targetPosition, bool useStep )" type="void">
+  Slides from the current position toward `targetPosition` using trace-based movement. Useful for scripted motion such as ladder climbing. Pass `useStep = true` to apply step climbing.
+</ResponseField>
+
+<ResponseField name="Accelerate( Vector3 vector )" type="void">
+  Adds velocity toward `vector`, capped by the current `Acceleration` rate scaled by `Time.Delta`. You do not need to multiply by delta time yourself.
+
+  ```csharp
+  // Move forward at up to 200 u/s
+  Controller.Accelerate( wishDir * 200 );
+  ```
+</ResponseField>
+
+<ResponseField name="ApplyFriction( float frictionAmount, float stopSpeed = 140 )" type="void">
+  Decelerates the controller. `frictionAmount` scales how quickly speed bleeds off. `stopSpeed` sets the minimum effective speed used in the friction calculation, which prevents the character from skating at very low speeds.
+
+  ```csharp
+  if ( Controller.IsOnGround )
+  {
+      Controller.ApplyFriction( 6.0f );
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="Punch( in Vector3 amount )" type="void">
+  Disconnects the controller from the ground and adds `amount` directly to `Velocity`. Use this for jumping.
+
+  ```csharp
+  if ( Controller.IsOnGround && Input.Pressed( "Jump" ) )
+  {
+      Controller.Punch( Vector3.Up * 300 );
+  }
+  ```
+</ResponseField>
+
+### Tracing
+
+<ResponseField name="TraceDirection( Vector3 direction )" type="SceneTraceResult">
+  Runs a trace from the controller's current position in `direction` using the controller's capsule shape and collision filters. Useful for checking clearance before moving.
+
+  ```csharp
+  var result = Controller.TraceDirection( Vector3.Forward * 64 );
+  if ( result.Hit )
+  {
+      Log.Info( "Wall ahead" );
+  }
+  ```
+</ResponseField>
+
+## Ground detection
+
+After every call to `Move()`, the controller runs an internal ground detection step (`CategorizePosition`). It traces a short distance downward from the controller's position:
+
+- If `IsOnGround` is already `true`, the trace extends downward by `StepHeight` to handle step-down while walking.
+- If `IsOnGround` is `false`, the trace extends only 0.1 units (enough to detect a surface but not snap down from the air).
+
+A surface is classified as ground only when the trace hits and the hit normal is within `GroundAngle` degrees of straight up. If the controller is moving upward faster than 40 u/s, no ground detection runs that tick.
+
+## A minimal player controller
+
+<Steps>
+  <Step title="Create the component">
+    Add `CharacterController` to your player `GameObject` and set capsule dimensions in the editor or on `OnAwake`.
+  </Step>
+  <Step title="Apply input in OnFixedUpdate">
+    Read input, compute a wish direction, and call `Accelerate` and `ApplyFriction`. Then add gravity to `Velocity`. Finally call `Move()`.
+
+    ```csharp
+    [RequireComponent] CharacterController Controller { get; set; }
+
+    protected override void OnFixedUpdate()
+    {
+        // Gravity
+        if ( !Controller.IsOnGround )
+            Controller.Velocity += Vector3.Down * 800 * Time.Delta;
+
+        // Jump
+        if ( Controller.IsOnGround && Input.Pressed( "Jump" ) )
+            Controller.Punch( Vector3.Up * 320 );
+
+        // Horizontal movement
+        var wishDir = Input.AnalogMove.WithZ( 0 ).Normal;
+        Controller.Accelerate( wishDir * 200 );
+
+        if ( Controller.IsOnGround )
+            Controller.ApplyFriction( 6 );
+
+        Controller.Move();
+    }
+    ```
+  </Step>
+  <Step title="Rotate the camera separately">
+    The controller only moves the `GameObject` — rotate the camera `GameObject` based on mouse input independently.
+  </Step>
+</Steps>
+
+<Tip>
+Call `ApplyFriction` only when `IsOnGround` is `true`. Applying friction in the air will kill velocity after a jump.
+</Tip>
+
+<Warning>
+`CharacterController` uses `[Sync]` on `Velocity` and `IsOnGround`. In a networked game, only the owner should write these properties.
+</Warning>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Character controller guide" icon="person-walking" href="/guides/character-controller">
+    Step-by-step walkthrough for building a complete player movement system.
+  </Card>
+  <Card title="Physics components" icon="circle-nodes" href="/api/physics-components">
+    Rigidbody, colliders, and joints for physics-simulated objects.
+  </Card>
+  <Card title="Input API" icon="gamepad" href="/api/input">
+    Reading keyboard, mouse, and controller input.
+  </Card>
+  <Card title="Networking overview" icon="network-wired" href="/guides/networking-overview">
+    How ownership and sync variables work in multiplayer.
+  </Card>
+</CardGroup>

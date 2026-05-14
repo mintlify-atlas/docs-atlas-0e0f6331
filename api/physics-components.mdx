@@ -1,0 +1,612 @@
+---
+title: "Physics components — colliders, Rigidbody, and joints"
+description: "API reference for s&box physics components: colliders, Rigidbody, and joints including FixedJoint, HingeJoint, SpringJoint, SliderJoint, and BallJoint."
+keywords: ["rigidbody", "collider", "boxcollider", "spherecollider", "capsulecollider", "fixedjoint", "hingejoint", "springjoint", "physics", "sbox"]
+---
+
+s&box uses a component-based physics system built on Jolt Physics. This page covers the full API for all collider types, the `Rigidbody` component, and the joint components that constrain bodies to each other.
+
+## Colliders
+
+Colliders define the shape of an object for physics simulation. They can exist standalone (acting as static or kinematic bodies) or alongside a `Rigidbody` (which controls dynamic simulation). All colliders share a common base class, `Collider`.
+
+### Collider base properties
+
+All collider types inherit these properties from `Collider`.
+
+<ResponseField name="Static" type="bool" default="false">
+  When `true`, the collider is fixed in the world and never moves. When `false` and not attached to a `Rigidbody`, the collider is kinematic — it follows `GameObject` transform changes but is not driven by physics forces.
+</ResponseField>
+
+<ResponseField name="IsDynamic" type="bool">
+  Read-only. `true` only when the collider is simulated by a `Rigidbody` with `MotionEnabled`. Returns `false` for static and kinematic bodies.
+</ResponseField>
+
+<ResponseField name="IsTrigger" type="bool" default="false">
+  When `true`, the collider becomes a trigger volume. It detects overlaps but does not generate contact forces. Triggers fire `OnTriggerEnter` and `OnTriggerExit`.
+</ResponseField>
+
+<ResponseField name="Touching" type="IEnumerable<Collider>">
+  Read-only. When this is a trigger, lists all colliders currently overlapping it. When this is a regular collider, lists all triggers it is currently touching.
+</ResponseField>
+
+<ResponseField name="LocalBounds" type="BBox">
+  Read-only. The local bounding box encompassing all physics shapes in this collider.
+</ResponseField>
+
+#### Surface properties
+
+<ResponseField name="Friction" type="float?">
+  Overrides the material friction for this collider. Accepts values above 1 for extra grip. Leave as `null` to use the surface asset's value.
+</ResponseField>
+
+<ResponseField name="Elasticity" type="float?">
+  Controls how bouncy the collider is. `0` is fully inelastic; `1` is fully elastic. Leave as `null` to use the surface asset's value.
+</ResponseField>
+
+<ResponseField name="RollingResistance" type="float?">
+  Reduces rolling speed for sphere and capsule shapes. Leave as `null` to use the surface asset's value.
+</ResponseField>
+
+<ResponseField name="Surface" type="Surface">
+  The surface asset that defines sound, footstep, and material properties. Individual `Friction`, `Elasticity`, and `RollingResistance` overrides take priority over the asset's values.
+</ResponseField>
+
+<ResponseField name="SurfaceVelocity" type="Vector3">
+  A local velocity applied to the surface of the collider. Objects resting on this collider slide in this direction — useful for conveyor belts.
+</ResponseField>
+
+#### Trigger events
+
+<ResponseField name="OnTriggerEnter" type="Action<Collider>">
+  Fired when another collider enters this trigger volume.
+</ResponseField>
+
+<ResponseField name="OnTriggerExit" type="Action<Collider>">
+  Fired when another collider exits this trigger volume.
+</ResponseField>
+
+<ResponseField name="OnObjectTriggerEnter" type="Action<GameObject>">
+  Fired with the entering `GameObject` when any of its colliders enters this trigger.
+</ResponseField>
+
+<ResponseField name="OnObjectTriggerExit" type="Action<GameObject>">
+  Fired with the exiting `GameObject` when all of its colliders have left this trigger.
+</ResponseField>
+
+#### Collider methods
+
+<ResponseField name="GetVelocityAtPoint( Vector3 worldPoint )" type="Vector3">
+  Returns the velocity of this collider at the given world-space point, accounting for rotation.
+</ResponseField>
+
+<ResponseField name="FindClosestPoint( Vector3 worldPoint )" type="Vector3">
+  Returns the closest point on any convex shape of this collider to the given world-space point.
+</ResponseField>
+
+<ResponseField name="GetWorldBounds()" type="BBox">
+  Returns the world-space bounding box of all physics shapes attached to this collider.
+</ResponseField>
+
+---
+
+### BoxCollider
+
+`BoxCollider` defines a rectangular box shape.
+
+```csharp
+var box = go.Components.Create<BoxCollider>();
+box.Scale = new Vector3( 100, 100, 100 );
+box.Center = Vector3.Zero;
+```
+
+<ResponseField name="Scale" type="Vector3" default="(50, 50, 50)">
+  The full extents of the box from corner to corner in local space.
+</ResponseField>
+
+<ResponseField name="Center" type="Vector3" default="(0, 0, 0)">
+  The center of the box relative to the `GameObject`'s local origin.
+</ResponseField>
+
+---
+
+### SphereCollider
+
+`SphereCollider` defines a sphere shape. When the `GameObject` has non-uniform scale, the shape degrades to a convex hull approximation.
+
+```csharp
+var sphere = go.Components.Create<SphereCollider>();
+sphere.Radius = 32;
+sphere.Center = Vector3.Zero;
+```
+
+<ResponseField name="Radius" type="float" default="32">
+  Radius of the sphere in local space.
+</ResponseField>
+
+<ResponseField name="Center" type="Vector3" default="(0, 0, 0)">
+  Center of the sphere relative to the `GameObject`'s local origin.
+</ResponseField>
+
+---
+
+### CapsuleCollider
+
+`CapsuleCollider` defines a pill-shaped capsule between two points.
+
+```csharp
+var capsule = go.Components.Create<CapsuleCollider>();
+capsule.Start = Vector3.Zero;
+capsule.End = Vector3.Up * 60;
+capsule.Radius = 16;
+```
+
+<ResponseField name="Start" type="Vector3" default="(0, 0, 0)">
+  Bottom center point of the capsule in local space.
+</ResponseField>
+
+<ResponseField name="End" type="Vector3" default="(0, 0, 10)">
+  Top center point of the capsule in local space.
+</ResponseField>
+
+<ResponseField name="Radius" type="float" default="16">
+  Radius of the capsule's circular cross-section.
+</ResponseField>
+
+---
+
+### ModelCollider
+
+`ModelCollider` generates physics shapes from a `Model` asset's embedded collision data.
+
+```csharp
+var mc = go.Components.Create<ModelCollider>();
+mc.Model = Model.Load( "models/crate.vmdl" );
+```
+
+<ResponseField name="Model" type="Model">
+  The model whose physics parts are used to build shapes. If left unset, `ModelCollider` attempts to auto-detect a sibling `ModelRenderer` and use its model.
+</ResponseField>
+
+<Note>
+`ModelCollider` supports concave meshes (`IsConcave` returns `true` for mesh parts). Concave colliders are always static — you cannot attach them to a `Rigidbody` with `MotionEnabled`.
+</Note>
+
+---
+
+## Rigidbody
+
+`Rigidbody` adds dynamic physics simulation to a `GameObject`. It requires at least one collider on the same object or a child object to generate the body's mass and contact shapes.
+
+```csharp
+var rb = go.Components.Create<Rigidbody>();
+rb.Gravity = true;
+rb.LinearDamping = 0.1f;
+```
+
+### Rigidbody properties
+
+<ResponseField name="Gravity" type="bool" default="true">
+  Enables or disables gravitational force on this body.
+</ResponseField>
+
+<ResponseField name="GravityScale" type="float" default="1.0">
+  Multiplier applied to `PhysicsWorld.Gravity`. Use `2` for double gravity, `0` to neutralize gravity without disabling it.
+</ResponseField>
+
+<ResponseField name="LinearDamping" type="float" default="0">
+  Linear drag applied every physics step. Higher values slow linear movement faster.
+</ResponseField>
+
+<ResponseField name="AngularDamping" type="float" default="0">
+  Angular drag applied every physics step. Higher values slow rotation faster.
+</ResponseField>
+
+<ResponseField name="MassOverride" type="float" default="0">
+  Sets the body's mass when greater than zero. When zero, mass is automatically computed from attached collider shapes and their surface densities.
+</ResponseField>
+
+<ResponseField name="Mass" type="float">
+  Read-only. The current computed or overridden mass of the body in kilograms.
+</ResponseField>
+
+<ResponseField name="MassCenter" type="Vector3">
+  Read-only. The center of mass in local space.
+</ResponseField>
+
+<ResponseField name="OverrideMassCenter" type="bool" default="false">
+  When `true`, uses `MassCenterOverride` instead of the automatically computed center of mass.
+</ResponseField>
+
+<ResponseField name="MassCenterOverride" type="Vector3">
+  Custom center of mass in local space. Only active when `OverrideMassCenter` is `true`.
+</ResponseField>
+
+<ResponseField name="Velocity" type="Vector3">
+  Current linear velocity. Read or write to get or set the body's movement. On proxies (networked), returns the last synced value.
+</ResponseField>
+
+<ResponseField name="AngularVelocity" type="Vector3">
+  Current angular velocity in radians per second.
+</ResponseField>
+
+<ResponseField name="MotionEnabled" type="bool" default="true">
+  When `false`, the body becomes kinematic — it still generates contacts but is not moved by forces.
+</ResponseField>
+
+<ResponseField name="Sleeping" type="bool">
+  `true` when the physics engine has put the body to sleep due to low velocity. You can set this to `false` to wake it.
+</ResponseField>
+
+<ResponseField name="StartAsleep" type="bool" default="false">
+  When `true`, the body starts in the sleep state on spawn.
+</ResponseField>
+
+<ResponseField name="Locking" type="PhysicsLock">
+  Flags that restrict movement on specific axes. Combine flags to lock, for example, `PhysicsLock.PositionZ | PhysicsLock.RotationX`.
+</ResponseField>
+
+<ResponseField name="RigidbodyFlags" type="RigidbodyFlags">
+  Miscellaneous flags. Currently supports `DisableCollisionSounds` to suppress automatic impact sound effects.
+</ResponseField>
+
+<ResponseField name="EnhancedCcd" type="bool" default="false">
+  Enables continuous collision detection against dynamic bodies. Use for fast-moving objects like bullets.
+</ResponseField>
+
+<ResponseField name="PreciseContacts" type="bool" default="false">
+  Forces contact manifolds to be freshly computed each frame instead of being recycled. Reduces ghost collisions on character-like bodies.
+</ResponseField>
+
+<ResponseField name="SleepThreshold" type="float" default="2.0">
+  Speed in units per second below which the body enters sleep. Increase to improve stacking stability.
+</ResponseField>
+
+<ResponseField name="CollisionEventsEnabled" type="bool" default="true">
+  When `false`, disables `ICollisionListener` events and collision sound triggers for this body.
+</ResponseField>
+
+<ResponseField name="CollisionUpdateEventsEnabled" type="bool" default="false">
+  When `true`, `OnCollisionUpdate` is also dispatched while a collision persists each frame.
+</ResponseField>
+
+<ResponseField name="PhysicsBody" type="PhysicsBody">
+  Read-only. The underlying `PhysicsBody` handle. May be `null` when the component is disabled. Do not store — the body can be recreated.
+</ResponseField>
+
+<ResponseField name="Touching" type="IEnumerable<Collider>">
+  Read-only. All trigger colliders currently touching this rigidbody.
+</ResponseField>
+
+<ResponseField name="Joints" type="IReadOnlySet<Joint>">
+  Read-only. All joints currently connected to this body.
+</ResponseField>
+
+### Rigidbody methods
+
+<ResponseField name="ApplyForce( in Vector3 force )" type="void">
+  Applies a continuous force to the body at the center of mass. Force is accumulated and applied during the next physics step.
+</ResponseField>
+
+<ResponseField name="ApplyForceAt( in Vector3 position, in Vector3 force )" type="void">
+  Applies a continuous force at a specific world-space point, generating torque when off-center.
+</ResponseField>
+
+<ResponseField name="ApplyTorque( in Vector3 force )" type="void">
+  Applies angular force (torque) to the body.
+</ResponseField>
+
+<ResponseField name="ApplyImpulse( in Vector3 force )" type="void">
+  Applies an instantaneous velocity change (impulse) at the center of mass.
+</ResponseField>
+
+<ResponseField name="ApplyImpulseAt( in Vector3 position, in Vector3 force )" type="void">
+  Applies an instantaneous impulse at a specific world-space point.
+</ResponseField>
+
+<ResponseField name="ClearForces()" type="void">
+  Cancels any accumulated forces that have not yet been applied to the body this frame.
+</ResponseField>
+
+<ResponseField name="SmoothMove( in Transform transform, float timeToArrive, float timeDelta )" type="void">
+  Moves the body toward `transform` using velocity rather than teleportation, cooperating with the physics solver. Good for grabbed objects.
+</ResponseField>
+
+<ResponseField name="SmoothMove( in Vector3 position, float timeToArrive, float timeDelta )" type="void">
+  Position-only overload of `SmoothMove`.
+</ResponseField>
+
+<ResponseField name="SmoothRotate( in Rotation rotation, float timeToArrive, float timeDelta )" type="void">
+  Rotates the body toward `rotation` using angular velocity, cooperating with the solver.
+</ResponseField>
+
+<ResponseField name="GetVelocityAtPoint( in Vector3 position )" type="Vector3">
+  Returns the world-space velocity at a specific point on the body, including the contribution of angular velocity.
+</ResponseField>
+
+<ResponseField name="FindClosestPoint( in Vector3 position )" type="Vector3">
+  Returns the closest point on any convex shape of this body to the given world-space position.
+</ResponseField>
+
+<ResponseField name="GetWorldBounds()" type="BBox">
+  Returns the world-space bounding box of the physics body.
+</ResponseField>
+
+<ResponseField name="InertiaTensor" type="Vector3">
+  Gets or sets the inertia tensor diagonal. Set to override the auto-computed value; call `ResetInertiaTensor()` to revert.
+</ResponseField>
+
+<ResponseField name="ResetInertiaTensor()" type="void">
+  Reverts `InertiaTensor` and `InertiaTensorRotation` to the values automatically computed from attached colliders.
+</ResponseField>
+
+---
+
+## Joints
+
+Joints constrain two physics bodies relative to each other. All joints share a common `Joint` base class. Place a joint component on any `GameObject` and set the `Body` property to the target. The joint itself anchors at the component's `GameObject` by default.
+
+### Joint base properties
+
+<ResponseField name="Body" type="GameObject">
+  The `GameObject` whose physics body this joint constrains. The joint searches the `GameObject` hierarchy upward for a `Rigidbody` or `Collider`. If none is found, the joint anchors to the world body.
+</ResponseField>
+
+<ResponseField name="AnchorBody" type="GameObject">
+  Optional override for the source body. Defaults to the `GameObject` the joint component is on.
+</ResponseField>
+
+<ResponseField name="EnableCollision" type="bool" default="false">
+  When `true`, the two connected bodies can still collide with each other.
+</ResponseField>
+
+<ResponseField name="BreakForce" type="float" default="0">
+  Maximum linear impulse the joint can sustain before breaking. `0` means indestructible.
+</ResponseField>
+
+<ResponseField name="BreakTorque" type="float" default="0">
+  Maximum angular impulse the joint can sustain before breaking. `0` means indestructible.
+</ResponseField>
+
+<ResponseField name="IsBroken" type="bool">
+  Read-only at runtime. `true` when the joint has been broken.
+</ResponseField>
+
+<ResponseField name="OnBreak" type="Action">
+  Fired when the joint breaks (either from exceeding `BreakForce`/`BreakTorque` or by calling `Break()`).
+</ResponseField>
+
+<ResponseField name="LinearStress" type="float">
+  Read-only. The current linear impulse being applied to the joint this step.
+</ResponseField>
+
+<ResponseField name="AngularStress" type="float">
+  Read-only. The current angular impulse being applied to the joint this step.
+</ResponseField>
+
+<ResponseField name="Body1" type="PhysicsBody">
+  Read-only. The source physics body (the anchor side).
+</ResponseField>
+
+<ResponseField name="Body2" type="PhysicsBody">
+  Read-only. The target physics body.
+</ResponseField>
+
+### Joint methods
+
+<ResponseField name="Break()" type="void">
+  Breaks the joint immediately, firing `OnBreak`. Has no effect in the editor.
+</ResponseField>
+
+<ResponseField name="Unbreak()" type="void">
+  Re-creates a previously broken joint. Has no effect in the editor.
+</ResponseField>
+
+---
+
+### FixedJoint
+
+`FixedJoint` welds two bodies together at a fixed relative offset. The constraint is soft — it uses spring-damper parameters rather than a rigid weld, which improves solver stability.
+
+```csharp
+var joint = go.Components.Create<FixedJoint>();
+joint.Body = otherObject;
+joint.LinearFrequency = 10;
+joint.LinearDamping = 1;
+```
+
+<ResponseField name="LinearFrequency" type="float" default="10">
+  Spring frequency for the linear constraint. Higher values make the weld stiffer.
+</ResponseField>
+
+<ResponseField name="LinearDamping" type="float" default="1">
+  Damping ratio for the linear constraint. `1` is critically damped.
+</ResponseField>
+
+<ResponseField name="AngularFrequency" type="float" default="10">
+  Spring frequency for the angular constraint.
+</ResponseField>
+
+<ResponseField name="AngularDamping" type="float" default="1">
+  Damping ratio for the angular constraint.
+</ResponseField>
+
+---
+
+### HingeJoint
+
+`HingeJoint` allows rotation around a single axis — like a door hinge or wheel axle. Optionally includes angle limits and a motor.
+
+```csharp
+var hinge = go.Components.Create<HingeJoint>();
+hinge.Body = doorBody;
+hinge.MinAngle = -90;
+hinge.MaxAngle = 0;
+```
+
+<ResponseField name="MinAngle" type="float" default="0">
+  Minimum rotation angle in degrees.
+</ResponseField>
+
+<ResponseField name="MaxAngle" type="float" default="0">
+  Maximum rotation angle in degrees. When both limits are `0`, the hinge has unlimited rotation.
+</ResponseField>
+
+<ResponseField name="Motor" type="HingeJoint.MotorMode" default="Disabled">
+  Motor mode. `Disabled` applies only friction. `TargetAngle` drives toward a set angle with a spring. `TargetVelocity` spins at a constant rate with a torque limit.
+</ResponseField>
+
+<ResponseField name="Friction" type="float" default="0">
+  Passive resistance applied when `Motor` is `Disabled`.
+</ResponseField>
+
+<ResponseField name="TargetAngle" type="float">
+  Target angle in degrees for `TargetAngle` motor mode.
+</ResponseField>
+
+<ResponseField name="Frequency" type="float" default="1.0">
+  Spring frequency for the angle motor.
+</ResponseField>
+
+<ResponseField name="DampingRatio" type="float" default="1.0">
+  Damping ratio for the angle motor.
+</ResponseField>
+
+<ResponseField name="TargetVelocity" type="float">
+  Target angular velocity in degrees per second for `TargetVelocity` motor mode.
+</ResponseField>
+
+<ResponseField name="MaxTorque" type="float">
+  Maximum torque the velocity motor can apply.
+</ResponseField>
+
+<ResponseField name="Angle" type="float">
+  Read-only. Current hinge angle in degrees.
+</ResponseField>
+
+<ResponseField name="Speed" type="float">
+  Read-only. Current rotational speed in degrees per second.
+</ResponseField>
+
+<ResponseField name="Axis" type="Vector3">
+  Read-only. The hinge axis in world space.
+</ResponseField>
+
+---
+
+### SpringJoint
+
+`SpringJoint` tries to maintain a target distance between two bodies using spring forces. It can pull, push, or both.
+
+```csharp
+var spring = go.Components.Create<SpringJoint>();
+spring.Body = target;
+spring.RestLength = 100;
+spring.Frequency = 5;
+spring.Damping = 0.7f;
+```
+
+<ResponseField name="RestLength" type="float" default="50">
+  The distance the spring tries to maintain between the two anchor points.
+</ResponseField>
+
+<ResponseField name="MinLength" type="float" default="0">
+  Minimum allowed distance. The spring never compresses below this.
+</ResponseField>
+
+<ResponseField name="MaxLength" type="float" default="100">
+  Maximum allowed distance. The spring never stretches beyond this.
+</ResponseField>
+
+<ResponseField name="Frequency" type="float" default="5">
+  Spring stiffness. Higher values make the spring snap back faster.
+</ResponseField>
+
+<ResponseField name="Damping" type="float" default="0.7">
+  Damping ratio. `1` is critically damped; values below `1` allow oscillation.
+</ResponseField>
+
+<ResponseField name="ForceMode" type="SpringJoint.SpringForceMode" default="Both">
+  `Pull` applies force only when stretched, `Push` only when compressed, `Both` applies force in both directions.
+</ResponseField>
+
+---
+
+### SliderJoint
+
+`SliderJoint` restricts a body to move along a single axis relative to another — like a piston or drawer.
+
+```csharp
+var slider = go.Components.Create<SliderJoint>();
+slider.Body = platform;
+slider.MinLength = 0;
+slider.MaxLength = 200;
+```
+
+<ResponseField name="MinLength" type="float" default="0">
+  Minimum slide distance.
+</ResponseField>
+
+<ResponseField name="MaxLength" type="float" default="0">
+  Maximum slide distance.
+</ResponseField>
+
+<ResponseField name="Friction" type="float" default="0">
+  Passive resistance applied to sliding motion.
+</ResponseField>
+
+---
+
+### BallJoint
+
+`BallJoint` (ball-and-socket) allows free rotation in all directions — like a shoulder joint. Optional swing and twist limits constrain the range of motion.
+
+```csharp
+var ball = go.Components.Create<BallJoint>();
+ball.Body = armObject;
+ball.SwingLimitEnabled = true;
+ball.SwingLimit = new Vector2( 0, 60 );
+```
+
+<ResponseField name="SwingLimitEnabled" type="bool" default="false">
+  Enables angular swing limits.
+</ResponseField>
+
+<ResponseField name="SwingLimit" type="Vector2" default="(0, 90)">
+  Minimum and maximum swing angles in degrees.
+</ResponseField>
+
+<ResponseField name="TwistLimitEnabled" type="bool" default="false">
+  Enables angular twist limits.
+</ResponseField>
+
+<ResponseField name="TwistLimit" type="Vector2" default="(-15, 15)">
+  Minimum and maximum twist angles in degrees.
+</ResponseField>
+
+<ResponseField name="Motor" type="BallJoint.MotorMode" default="Disabled">
+  `Disabled` uses only friction. `TargetRotation` drives toward a target orientation. `TargetVelocity` spins at a target angular velocity.
+</ResponseField>
+
+<ResponseField name="Friction" type="float" default="0.5">
+  Passive friction when the motor is disabled.
+</ResponseField>
+
+---
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Physics guide" icon="circle-nodes" href="/guides/physics">
+    Overview of the physics system, collision layers, and best practices.
+  </Card>
+  <Card title="Character controller" icon="person-walking" href="/api/character-controller">
+    Kinematic character movement without a Rigidbody.
+  </Card>
+  <Card title="Scene & GameObjects" icon="sitemap" href="/concepts/scene-gameobject">
+    How objects and components are organized in a scene.
+  </Card>
+  <Card title="Networking overview" icon="network-wired" href="/guides/networking-overview">
+    Syncing physics bodies across clients.
+  </Card>
+</CardGroup>

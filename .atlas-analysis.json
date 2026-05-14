@@ -1,0 +1,140 @@
+{
+  "projectType": "framework",
+  "projectName": "s&box",
+  "projectDescription": "s&box is a modern game engine built on Valve's Source 2 and .NET, providing a component-based scene system, real-time hot-reloading, built-in networking, and an intuitive editor for creating multiplayer games.",
+  "theme": "palm",
+  "primaryColor": "#3474ec",
+  "lightColor": "#94bcf4",
+  "darkColor": "#040404",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Getting Started",
+        "groups": [
+          {
+            "group": "Introduction",
+            "pages": [
+              "introduction",
+              "getting-started/installation",
+              "getting-started/first-project"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/scene-gameobject",
+              "concepts/components",
+              "concepts/prefabs"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Guides",
+        "groups": [
+          {
+            "group": "Scripting",
+            "pages": [
+              "guides/scripting-basics",
+              "guides/hot-reload",
+              "guides/input",
+              "guides/action-graphs"
+            ]
+          },
+          {
+            "group": "Networking",
+            "pages": [
+              "guides/networking-overview",
+              "guides/sync-vars",
+              "guides/rpcs"
+            ]
+          },
+          {
+            "group": "Rendering & UI",
+            "pages": [
+              "guides/rendering",
+              "guides/ui-panels",
+              "guides/shaders"
+            ]
+          },
+          {
+            "group": "Physics & Gameplay",
+            "pages": [
+              "guides/physics",
+              "guides/character-controller",
+              "guides/audio"
+            ]
+          },
+          {
+            "group": "Publishing",
+            "pages": [
+              "guides/building-from-source",
+              "guides/contributing"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Scene & Objects",
+            "pages": [
+              "api/gameobject",
+              "api/component",
+              "api/scene"
+            ]
+          },
+          {
+            "group": "Built-in Components",
+            "pages": [
+              "api/camera-component",
+              "api/character-controller",
+              "api/physics-components",
+              "api/light-components"
+            ]
+          },
+          {
+            "group": "Systems",
+            "pages": [
+              "api/game-class",
+              "api/input",
+              "api/networking",
+              "api/graphics"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Component-based scene graph with GameObjects and Components",
+    "Real-time C# hot-reloading without restarting the editor",
+    "Built-in multiplayer networking with Sync, RPC, and NetworkObject",
+    "Visual scripting via Action Graphs (no-code node editor)",
+    "Razor/HTML-based UI system for in-game panels",
+    "Integrated physics engine with PhysicsBody, joints, and traces",
+    "HLSL shader support with the Source 2 rendering pipeline",
+    "PlayerController with extensible movement modes",
+    "VR support",
+    "Steam integration and workshop package system"
+  ],
+  "publicApiSurface": [
+    "GameObject",
+    "Component",
+    "Scene",
+    "Game (static class)",
+    "Input",
+    "Networking / NetworkObject",
+    "Rpc.Broadcast / Rpc.Owner",
+    "[Sync] / [HostSync] attributes",
+    "PhysicsBody / PhysicsTrace",
+    "CameraComponent",
+    "CharacterController",
+    "PlayerController",
+    "Graphics / RenderAttributes",
+    "Panel / RootPanel (UI)",
+    "ActionGraphResource",
+    "Hotload"
+  ]
+}

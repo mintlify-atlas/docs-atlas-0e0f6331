@@ -1,0 +1,267 @@
+---
+title: "CameraComponent — s&box camera API reference"
+description: "API reference for s&box CameraComponent: projection, clip planes, viewport, post-processing, HUD painting, render-to-texture, and screen utilities."
+keywords: ["cameracomponent", "camera", "fieldofview", "znear", "zfar", "orthographic", "hud", "post-processing", "sbox"]
+---
+
+`CameraComponent` is s&box's primary rendering component. Attach it to any `GameObject` to define a viewpoint — it controls projection, clipping planes, background color, post-processing, and HUD rendering. Every scene needs at least one active camera. This page covers all properties and methods available on `CameraComponent`.
+
+## Adding a camera
+
+Add `CameraComponent` to a `GameObject` in the editor or create it in code.
+
+```csharp
+var go = new GameObject( "Main Camera" );
+var cam = go.Components.Create<CameraComponent>();
+cam.FieldOfView = 90;
+cam.ZNear = 10;
+cam.ZFar = 8000;
+```
+
+## Properties
+
+### Projection
+
+<ResponseField name="FieldOfView" type="float" default="60">
+  The horizontal (or vertical) field of view in degrees. Valid range is 1–179. Has no effect when `Orthographic` is `true`.
+</ResponseField>
+
+<ResponseField name="FovAxis" type="Axis" default="Horizontal">
+  Controls which screen axis `FieldOfView` is measured along. `Axis.Horizontal` fits the view within the horizontal extent of the screen; `Axis.Vertical` fits it vertically.
+</ResponseField>
+
+<ResponseField name="Orthographic" type="bool" default="false">
+  When `true`, the camera uses orthographic projection instead of perspective. `FieldOfView` and `FovAxis` have no effect.
+</ResponseField>
+
+<ResponseField name="OrthographicHeight" type="float" default="1204">
+  The world-space height of the orthographic view frustum. Only relevant when `Orthographic` is `true`.
+</ResponseField>
+
+<ResponseField name="ZNear" type="float" default="10">
+  Near clip plane distance. Anything closer than this distance is not rendered. Keep this value at 5 or above — values below 1 cause z-fighting artifacts.
+</ResponseField>
+
+<ResponseField name="ZFar" type="float" default="10000">
+  Far clip plane distance. Anything beyond this distance is not rendered. Sensible values are 1 000–30 000; you can push further by raising `ZNear` proportionally.
+</ResponseField>
+
+### Camera priority and viewport
+
+<ResponseField name="IsMainCamera" type="bool" default="true">
+  Marks this camera as the main game camera. The scene exposes the highest-priority main camera via `Scene.Camera`.
+</ResponseField>
+
+<ResponseField name="Priority" type="int" default="1">
+  Determines render order when multiple cameras are active. Higher values render on top. Range is 1–16.
+</ResponseField>
+
+<ResponseField name="Viewport" type="Vector4" default="(0, 0, 1, 1)">
+  Normalized screen rectangle `(x, y, width, height)` in the 0–1 range. Use this to create split-screen or picture-in-picture effects.
+</ResponseField>
+
+<ResponseField name="ScreenRect" type="Rect">
+  Read-only. The viewport rectangle in screen pixels, derived from `Viewport` and the current screen size (or `CustomSize`).
+</ResponseField>
+
+### Appearance
+
+<ResponseField name="BackgroundColor" type="Color" default="#557685">
+  The solid color used to fill the background when no sky is present and `ClearFlags` includes `ClearFlags.Color`.
+</ResponseField>
+
+<ResponseField name="ClearFlags" type="ClearFlags" default="Color | Stencil | Depth">
+  Controls which buffers are cleared before rendering. Defaults to clearing color, stencil, and depth.
+</ResponseField>
+
+<ResponseField name="RenderTags" type="TagSet">
+  Only objects whose tags match at least one tag in this set are rendered. Leave empty to render all objects.
+</ResponseField>
+
+<ResponseField name="RenderExcludeTags" type="TagSet">
+  Objects whose tags match any tag in this set are excluded from rendering.
+</ResponseField>
+
+### Render targets
+
+<ResponseField name="RenderTarget" type="Texture">
+  When set to a valid render-target texture, the camera outputs to that texture instead of the screen. Create one with `Texture.CreateRenderTarget()`.
+</ResponseField>
+
+<ResponseField name="RenderTexture" type="RenderTextureAsset">
+  An asset-based alternative to `RenderTarget`. Mipmaps are regenerated automatically after rendering when the texture has more than one mip level.
+</ResponseField>
+
+<ResponseField name="CustomSize" type="Vector2?">
+  Optional override for the camera's output size. When `null`, the camera uses the screen size or the render target's size.
+</ResponseField>
+
+### Post-processing
+
+<ResponseField name="EnablePostProcessing" type="bool" default="true">
+  Enables or disables post-processing for this camera. Disabling skips bloom, auto-exposure, volumetric fog, and all other post-process volumes.
+</ResponseField>
+
+<ResponseField name="PostProcessAnchor" type="GameObject">
+  When set, post-process volumes are sampled from this object's position instead of the camera's position. Useful for third-person cameras.
+</ResponseField>
+
+### Advanced projection
+
+<ResponseField name="CustomProjectionMatrix" type="Matrix?">
+  Optional override for the camera's projection matrix. Set to `null` to use the standard perspective or orthographic matrix.
+</ResponseField>
+
+<ResponseField name="ProjectionMatrix" type="Matrix">
+  Read-only. The current projection matrix, either the custom one or the computed standard matrix.
+</ResponseField>
+
+<ResponseField name="TargetEye" type="StereoTargetEye" default="None">
+  The HMD eye this camera targets. Use `StereoTargetEye.None` for the main monitor (companion window).
+</ResponseField>
+
+## HUD and overlay
+
+`CameraComponent` exposes two `HudPainter` accessors for immediate-mode drawing directly into the camera's output.
+
+<ResponseField name="Hud" type="HudPainter">
+  A painter that draws before post-processing. Use this for in-world overlays that should be affected by post-process effects.
+</ResponseField>
+
+<ResponseField name="Overlay" type="HudPainter">
+  A painter that draws on top of everything, including the UI. Useful for debug visualizations and always-visible HUD elements.
+</ResponseField>
+
+Both painters are reset at the start of every frame, so you must re-draw each tick.
+
+```csharp
+// Draw a crosshair before post-processing
+protected override void OnUpdate()
+{
+    var center = Screen.Size / 2;
+    Camera.Hud.DrawCircle( center, 4, Color.White );
+}
+```
+
+<Note>
+`Hud` and `Overlay` are component-level properties — access them on your `CameraComponent` reference, not statically.
+</Note>
+
+## Methods
+
+### Screen-space utilities
+
+<ResponseField name="PointToScreenNormal( Vector3 worldPosition )" type="Vector2">
+  Converts a world-space position to normalized screen coordinates (0–1 range).
+</ResponseField>
+
+<ResponseField name="PointToScreenPixels( Vector3 worldPosition )" type="Vector2">
+  Converts a world-space position to screen pixel coordinates.
+</ResponseField>
+
+<ResponseField name="PointToScreenPixels( Vector3 worldPosition, out bool isBehind )" type="Vector2">
+  Like the overload above, but also outputs `isBehind` — `true` when the point is behind the camera.
+</ResponseField>
+
+<ResponseField name="BBoxToScreenPixels( BBox bounds, out bool isBehind )" type="Rect">
+  Computes the screen-space bounding rectangle that fully contains the given world-space `BBox`. Sets `isBehind` when all corners are behind the camera or off-screen.
+</ResponseField>
+
+<ResponseField name="ScreenPixelToRay( Vector2 pixelPosition )" type="Ray">
+  Returns a world-space ray from the camera through the given screen pixel. Use this for mouse picking.
+</ResponseField>
+
+<ResponseField name="ScreenNormalToRay( Vector3 normalPosition )" type="Ray">
+  Like `ScreenPixelToRay` but accepts normalized screen coordinates.
+</ResponseField>
+
+<ResponseField name="ScreenToWorld( Vector2 screen )" type="Vector3">
+  Converts a screen position to a world-space point on the near frustum plane.
+</ResponseField>
+
+### Frustum
+
+<ResponseField name="GetFrustum()" type="Frustum">
+  Returns the view frustum for the current viewport.
+</ResponseField>
+
+<ResponseField name="GetFrustum( Rect screenRect )" type="Frustum">
+  Returns the view frustum for a custom pixel rectangle within the viewport.
+</ResponseField>
+
+<ResponseField name="GetFrustum( Rect screenRect, Vector3 screenSize )" type="Frustum">
+  Returns the view frustum with a custom screen-size reference. Pass `Vector3.One` to use normalized coordinates.
+</ResponseField>
+
+### Rendering to a texture
+
+<ResponseField name="RenderToTexture( Texture target, in ViewSetup config = default )" type="bool">
+  Renders the scene from this camera's viewpoint into `target`. Returns `false` if `target` is null or invalid. Use a texture created with `Texture.CreateRenderTarget()`.
+</ResponseField>
+
+<ResponseField name="RenderToBitmap( Bitmap targetBitmap )" type="void">
+  Renders the scene into a `Bitmap`. The bitmap must be at least 2×2 pixels.
+</ResponseField>
+
+### Projection helpers
+
+<ResponseField name="CalculateObliqueMatrix( Plane clipPlane )" type="Matrix">
+  Computes a projection matrix with an oblique near clip plane defined in world space. Useful for portal or mirror rendering.
+</ResponseField>
+
+<ResponseField name="UpdateSceneCamera( SceneCamera camera, bool includeTags = true )" type="void">
+  Pushes all settings from this component onto a `SceneCamera` instance. Called automatically each frame; useful when you manage your own `SceneCamera`.
+</ResponseField>
+
+## Usage examples
+
+<Tabs>
+  <Tab title="Mouse picking">
+    ```csharp
+    var ray = Camera.ScreenPixelToRay( Mouse.Position );
+    var result = Scene.Trace.Ray( ray, 5000 ).Run();
+
+    if ( result.Hit )
+    {
+        Log.Info( $"Hit: {result.GameObject?.Name}" );
+    }
+    ```
+  </Tab>
+  <Tab title="World-to-screen">
+    ```csharp
+    var screenPos = Camera.PointToScreenPixels( enemy.WorldPosition, out bool behind );
+
+    if ( !behind )
+    {
+        Camera.Overlay.DrawText( screenPos, "Enemy" );
+    }
+    ```
+  </Tab>
+  <Tab title="Render to texture">
+    ```csharp
+    var rt = Texture.CreateRenderTarget()
+        .WithSize( 512, 512 )
+        .Finish();
+
+    Camera.RenderTarget = rt;
+    // Camera now renders into rt each frame instead of the screen
+    ```
+  </Tab>
+</Tabs>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Rendering guide" icon="eye" href="/guides/rendering">
+    Overview of s&box's rendering pipeline and how cameras fit in.
+  </Card>
+  <Card title="UI panels" icon="window-maximize" href="/guides/ui-panels">
+    Building HUD panels with ScreenPanel and Razor UI.
+  </Card>
+  <Card title="Light components" icon="lightbulb" href="/api/light-components">
+    DirectionalLight, PointLight, SpotLight, and environment probes.
+  </Card>
+  <Card title="Shaders guide" icon="code" href="/guides/shaders">
+    Writing custom shaders and reading render attributes from cameras.
+  </Card>
+</CardGroup>

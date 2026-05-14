@@ -1,0 +1,102 @@
+---
+title: "Installing s&box via Steam or Building from Source"
+description: "Install the s&box editor from Steam in minutes, or clone the public repository and compile the engine yourself using Visual Studio and the .NET 10 SDK."
+keywords: ['s&box', 'install', 'steam', 'build from source', 'visual studio', '.net 10', 'setup']
+---
+
+s&box ships two ways: a prebuilt editor you can install from Steam in a few clicks, and a public repository you can clone and compile yourself. This page covers both paths — choose the one that matches your goal.
+
+<Info>
+  The s&box editor runs on **Windows only**. Linux support via Proton is a known open issue; see the [Proton compatibility tracker](https://github.com/ValveSoftware/Proton/issues/4940) for updates.
+</Info>
+
+## Install via Steam
+
+The fastest way to get started. Steam handles all updates automatically.
+
+<Steps>
+  <Step title="Get access">
+    Visit [sbox.game/give-me-that](https://sbox.game/give-me-that) and request access. Once approved, s&box appears in your Steam library.
+  </Step>
+  <Step title="Install from Steam">
+    Open Steam, find **s&box** in your library, and click **Install**. Accept the default install location or choose your own.
+  </Step>
+  <Step title="Launch the editor">
+    Click **Play** in Steam. The s&box editor opens. You're ready to [create your first project](/getting-started/first-project).
+  </Step>
+</Steps>
+
+<Tip>
+  If you only want to make games and mods, the Steam install is all you need. Building from source is for contributors and those who need to modify the engine itself.
+</Tip>
+
+## Build from source
+
+The [sbox-public](https://github.com/Facepunch/sbox-public) repository contains all the files needed to compile the engine. Use this path if you want to contribute to the engine or need a custom build.
+
+### Prerequisites
+
+You need the following tools installed before running the build:
+
+<CardGroup cols={3}>
+  <Card title="Git" icon="code-branch">
+    [git-scm.com](https://git-scm.com/install/windows) — used to clone the repository.
+  </Card>
+  <Card title="Visual Studio 2026" icon="microsoft">
+    [visualstudio.microsoft.com](https://visualstudio.microsoft.com/) — include the **Desktop development with C++** and **.NET desktop development** workloads.
+  </Card>
+  <Card title=".NET 10 SDK" icon="terminal">
+    [dotnet.microsoft.com](https://dotnet.microsoft.com/en-us/download) — the compiler and runtime for all engine C# code.
+  </Card>
+</CardGroup>
+
+### Build steps
+
+<Steps>
+  <Step title="Clone the repository">
+    Open a terminal and clone the public repository:
+
+    ```bash
+    git clone https://github.com/Facepunch/sbox-public.git
+    ```
+  </Step>
+  <Step title="Run Bootstrap.bat">
+    Navigate into the cloned folder and run `Bootstrap.bat`. This script downloads dependencies and builds the engine, shaders, and content in sequence:
+
+    ```bat
+    Bootstrap.bat
+    ```
+
+    Under the hood, Bootstrap runs three build steps via the `SboxBuild` tool:
+
+    ```bat
+    dotnet run --project .\engine\Tools\SboxBuild\SboxBuild.csproj -- build --config Developer
+    dotnet run --project .\engine\Tools\SboxBuild\SboxBuild.csproj -- build-shaders
+    dotnet run --project .\engine\Tools\SboxBuild\SboxBuild.csproj -- build-content
+    ```
+
+    The first run takes several minutes while shaders compile. Subsequent builds are faster.
+  </Step>
+  <Step title="Launch the editor">
+    After the build completes, run the editor binary from the `game/` folder. The exact binary path depends on your build configuration (`Developer` by default).
+  </Step>
+</Steps>
+
+<Warning>
+  Certain native binaries in `game/bin` are **not** covered by the MIT license. They are distributed under the s&box EULA. You must agree to the EULA terms to use them.
+</Warning>
+
+## Code style and formatting
+
+If you're building from source with the intent to contribute, the repository enforces code style via `.editorconfig`. Run `dotnet format` to auto-apply the project's formatting rules before opening a pull request. See the [contributing guide](/guides/contributing) for full submission guidelines.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Your first project" icon="rocket" href="/getting-started/first-project">
+    Open the editor and create your first s&box game.
+  </Card>
+  <Card title="Building from source (guide)" icon="hammer" href="/guides/building-from-source">
+    Deeper dive into the build system, configurations, and CI setup.
+  </Card>
+</CardGroup>

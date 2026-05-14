@@ -1,0 +1,251 @@
+---
+title: "Remote Procedure Calls: Rpc.Broadcast, Rpc.Owner, Rpc.Host"
+description: "Use Rpc.Broadcast, Rpc.Owner, and Rpc.Host to call methods across the network, with NetFlags for delivery control, permissions, and recipient filtering."
+keywords: ["rpc", "remote procedure call", "Rpc.Broadcast", "Rpc.Host", "Rpc.Owner", "NetFlags", "networking"]
+---
+
+Remote Procedure Calls (RPCs) let you invoke a method across the network so it runs on one or more connected clients. s&box provides three RPC targeting modes — `Rpc.Broadcast`, `Rpc.Host`, and `Rpc.Owner` — and a set of `NetFlags` to control delivery and permissions. This page explains all three modes, how to restrict who may invoke an RPC, and how to filter recipients at call time.
+
+## The three RPC attributes
+
+Decorate any instance or static method with one of the three nested attributes inside `Rpc`:
+
+<Tabs>
+  <Tab title="Rpc.Broadcast">
+    The method runs on **every connected client** including the host.
+
+    ```csharp
+    [Rpc.Broadcast]
+    public void OnPlayerDied()
+    {
+        // Called for all clients when any client invokes this
+        Log.Info( "A player died!" );
+        Sound.Play( "death", Transform.Position );
+    }
+    ```
+
+    Call it normally from the owner or from the host:
+
+    ```csharp
+    OnPlayerDied(); // sends to all clients
+    ```
+  </Tab>
+  <Tab title="Rpc.Host">
+    The method runs **only on the host**.
+
+    ```csharp
+    [Rpc.Host]
+    public void RequestRespawn()
+    {
+        // Only runs on the host — safe to spawn objects here
+        var spawnPoint = GetRandomSpawnPoint();
+        GameObject.WorldPosition = spawnPoint;
+    }
+    ```
+
+    Useful when a client needs to ask the host to perform an authoritative action.
+  </Tab>
+  <Tab title="Rpc.Owner">
+    The method runs **only on the owner** of the `GameObject`. If the object is unowned, it runs on the host instead.
+
+    ```csharp
+    [Rpc.Owner]
+    public void TakeDamage( float amount )
+    {
+        // Only the owner receives this call
+        Health -= amount;
+    }
+    ```
+
+    Useful when the host needs to push state directly to the object's controller.
+  </Tab>
+</Tabs>
+
+<Note>
+  Before the RPC method body runs on remote clients, any `[Sync]` properties and
+  the `GameTransform` of the target object are brought up-to-date. The only
+  exception is properties marked with `SyncFlags.Query`, which are updated on the
+  regular network tick cadence.
+</Note>
+
+## NetFlags: delivery and permission flags
+
+Every RPC attribute accepts an optional `NetFlags` argument. Flags can be combined with `|`.
+
+### Delivery flags
+
+| Flag | Description |
+|------|-------------|
+| `NetFlags.Reliable` | Delivery is guaranteed; retransmitted until acknowledged. Default for all RPCs. |
+| `NetFlags.Unreliable` | Best-effort delivery. May arrive out of order or not at all. |
+| `NetFlags.SendImmediate` | Do not batch with other outgoing messages; send right away. |
+| `NetFlags.UnreliableNoDelay` | `Unreliable | SendImmediate | DiscardOnDelay`. Use for streaming data such as voice. |
+
+### Permission flags
+
+| Flag | Description |
+|------|-------------|
+| `NetFlags.HostOnly` | Only the host may invoke this RPC. Clients that call it are ignored. |
+| `NetFlags.OwnerOnly` | Only the owner of the object may invoke this RPC (or the host for static RPCs). |
+
+```csharp
+// Host-only broadcast — no client can trigger this
+[Rpc.Broadcast( NetFlags.HostOnly )]
+public void ForceRespawn()
+{
+    GameObject.WorldPosition = GetSpawnPoint();
+}
+
+// Only the owner can send voice data; unreliable + no-delay for real-time audio
+[Rpc.Broadcast( NetFlags.OwnerOnly | NetFlags.UnreliableNoDelay )]
+public void SendVoiceData( byte[] data )
+{
+    VoicePlayer.Feed( data );
+}
+```
+
+<Warning>
+  Permission flags are enforced on the **receiving** side. The host validates
+  `HostOnly` and `OwnerOnly` before forwarding or executing the RPC. Never rely
+  solely on client-side guards for security-sensitive actions.
+</Warning>
+
+## Reading Rpc.Caller
+
+Inside any RPC method body you can find out which connection triggered the call:
+
+```csharp
+[Rpc.Host]
+public void RequestItem( string itemId )
+{
+    var requester = Rpc.Caller;       // the Connection that sent this RPC
+    var requesterId = Rpc.CallerId;   // its Guid
+
+    Log.Info( $"{requester.DisplayName} asked for {itemId}" );
+}
+```
+
+`Rpc.Calling` is `true` only while the method body is running as a result of a remote call. When running locally (the same client that invoked it), `Rpc.Calling` is `false`.
+
+## Filtering recipients at call time
+
+`Rpc.Broadcast` sends to every client by default. You can narrow the recipient list at call time using `Rpc.FilterInclude` or `Rpc.FilterExclude`. Both return an `IDisposable` — place them in a `using` statement so the filter is removed after the call:
+
+```csharp
+// Send only to one specific connection
+using ( Rpc.FilterInclude( targetConnection ) )
+{
+    OnPlayerDied();
+}
+
+// Send to everyone except the caller
+using ( Rpc.FilterExclude( Rpc.Caller ) )
+{
+    BroadcastChatMessage( text );
+}
+
+// Send to a set of connections
+using ( Rpc.FilterInclude( Connection.All.Where( c => c.IsHost ) ) )
+{
+    SendHostReport();
+}
+
+// Include connections that match a predicate
+using ( Rpc.FilterInclude( c => c.SteamId != excludedId ) )
+{
+    PlayEffect();
+}
+```
+
+<Note>
+  Only one filter can be active at a time. Nesting `FilterInclude` or
+  `FilterExclude` inside an already-active filter throws an
+  `InvalidOperationException`.
+</Note>
+
+## Static RPCs
+
+RPCs can be declared on static methods. A static `Rpc.Broadcast` sends a message with no object context; the engine routes it using just the class and method name:
+
+```csharp
+public static class GameEvents
+{
+    [Rpc.Broadcast]
+    public static void OnRoundStart( int roundNumber )
+    {
+        Log.Info( $"Round {roundNumber} started" );
+    }
+}
+
+// Invoke from the host:
+GameEvents.OnRoundStart( currentRound );
+```
+
+For static RPCs, `NetFlags.OwnerOnly` behaves like `NetFlags.HostOnly` because there is no object with an owner to check against.
+
+## How RPCs interact with [Sync] properties
+
+RPCs and synced properties are designed to work together. The engine guarantees that by the time an RPC method body runs on a remote client, all `[Sync]` properties on the same object reflect the state the sender had at the moment the RPC was called:
+
+```csharp
+[Sync] public string PlayerName { get; set; }
+
+[Rpc.Broadcast]
+public void AnnounceJoin()
+{
+    // PlayerName is up-to-date here on every client
+    Chat.AddMessage( $"{PlayerName} joined the game" );
+}
+```
+
+Properties marked with `SyncFlags.Query` are the exception — they are updated on the normal unreliable snapshot cadence, not flushed ahead of RPCs.
+
+## Practical patterns
+
+<Tabs>
+  <Tab title="Client → host request">
+    ```csharp
+    // Client calls this, host executes it
+    [Rpc.Host]
+    public void RequestPickup( GameObject item )
+    {
+        if ( !Rpc.Caller.IsValid() ) return;
+
+        // Only the host can reassign ownership
+        item.Network.AssignOwnership( Rpc.Caller );
+    }
+    ```
+  </Tab>
+  <Tab title="Host → all clients event">
+    ```csharp
+    [Rpc.Broadcast( NetFlags.HostOnly )]
+    public void OnGameOver( string winnerName )
+    {
+        // Every client shows the end-screen
+        UI.ShowEndScreen( winnerName );
+    }
+    ```
+  </Tab>
+  <Tab title="Host → owner notification">
+    ```csharp
+    [Rpc.Owner]
+    public void OnHit( float damage, Vector3 direction )
+    {
+        // Only the owner (player's own machine) receives this
+        CameraShake.Apply( damage * 0.1f );
+        Health -= damage;
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Sync vars" icon="arrows-rotate" href="/guides/sync-vars">
+    Keep component properties in sync automatically with `[Sync]` and `SyncFlags`.
+  </Card>
+  <Card title="Networking overview" icon="network-wired" href="/guides/networking-overview">
+    Revisit the host/client model, `NetworkObject`, and ownership.
+  </Card>
+</CardGroup>

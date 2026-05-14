@@ -1,0 +1,299 @@
+---
+title: "Light components — s&box lighting API reference"
+description: "API reference for s&box light components: Light base, DirectionalLight, PointLight, SpotLight attenuation, AmbientLight, and EnvmapProbe baking."
+keywords: ["directionallight", "pointlight", "spotlight", "ambientlight", "envmapprobe", "light", "shadows", "sbox", "rendering"]
+---
+
+s&box provides five lighting components that cover the full range of real-time and baked illumination. This page documents the properties of the shared `Light` base class and each concrete light type, plus the `EnvmapProbe` component that captures and applies environment reflections.
+
+## Light base class
+
+All dynamic light components — `DirectionalLight`, `PointLight`, and `SpotLight` — inherit from the abstract `Light` class, which provides shared color, shadow, and fog properties.
+
+### Color
+
+<ResponseField name="LightColor" type="Color" default="#E9FAFF">
+  The primary color and intensity of the light. Brightness is driven by the HDR value of this color — values above 1.0 in linear space produce light brighter than white.
+</ResponseField>
+
+### Shadows
+
+<ResponseField name="Shadows" type="bool" default="true">
+  Enables shadow casting for this light. Disable on lights that are far away or contribute little to scene shading to save shadow-map draw calls.
+</ResponseField>
+
+<ResponseField name="ShadowBias" type="float" default="0.0005">
+  Depth offset applied when comparing shadow map samples. Increase slightly if you see shadow acne (self-shadowing artifacts). Range 0–1.
+</ResponseField>
+
+<ResponseField name="ShadowHardness" type="float" default="0">
+  Controls shadow softness. `0` produces hard-edged shadows; `1` produces the softest result. Range 0–1.
+</ResponseField>
+
+### Fog
+
+<ResponseField name="FogMode" type="Light.FogInfluence" default="Enabled">
+  Controls whether this light contributes to volumetric fog.
+
+  | Value | Behavior |
+  |---|---|
+  | `Disabled` | Light does not scatter in fog. |
+  | `Enabled` | Light scatters in fog with shadow casting. |
+  | `WithoutShadows` | Light scatters in fog but casts no fog shadows. |
+</ResponseField>
+
+<ResponseField name="FogStrength" type="float" default="1.0">
+  Multiplier on this light's contribution to volumetric fog scattering. Range 0–1.
+</ResponseField>
+
+---
+
+## DirectionalLight
+
+`DirectionalLight` simulates a distant light source such as the sun. It illuminates the entire scene uniformly from a single direction determined by the `GameObject`'s rotation. It uses cascaded shadow maps to provide high-quality shadows across large distances.
+
+```csharp
+var go = new GameObject( "Sun" );
+var sun = go.Components.Create<DirectionalLight>();
+sun.LightColor = Color.FromHsv( 40, 0.2f, 1.5f ); // warm sunlight
+sun.ShadowCascadeCount = 4;
+```
+
+<ResponseField name="SkyColor" type="Color">
+  An ambient sky color blended in for legacy compatibility. Use `AmbientLight` for new projects instead.
+</ResponseField>
+
+<ResponseField name="ShadowCascadeCount" type="int" default="4" range="1-4">
+  Number of shadow map cascades. More cascades improve shadow resolution at distance, but each additional cascade adds GPU cost. User quality settings can reduce this at runtime.
+</ResponseField>
+
+<ResponseField name="ShadowCascadeSplitRatio" type="float" default="0.91">
+  Distribution of cascades between the first cascade boundary and the far clip. `0` is uniform; `1` is fully logarithmic. Higher values concentrate more shadow resolution near the camera. Hidden when `ShadowCascadeCount` is 1.
+</ResponseField>
+
+<Tip>
+Four cascades with a high split ratio (0.9–0.95) gives the best balance of near-camera detail and far-field coverage for outdoor scenes.
+</Tip>
+
+---
+
+## PointLight
+
+`PointLight` emits light equally in all directions from a single point. It is the standard choice for light bulbs, torches, explosions, and any omni-directional source.
+
+```csharp
+var go = new GameObject( "Torch" );
+var light = go.Components.Create<PointLight>();
+light.LightColor = Color.FromHsv( 30, 0.8f, 2.0f );
+light.Radius = 300;
+light.Attenuation = 1.0f;
+```
+
+<ResponseField name="Radius" type="float" default="400">
+  Maximum range of the light in world units. Objects beyond this distance receive no light from this source.
+</ResponseField>
+
+<ResponseField name="Attenuation" type="float" default="1.0" range="0-10">
+  Quadratic falloff coefficient. Higher values make the light fall off faster within the radius, producing a tighter hot spot. `0` gives no quadratic falloff (flat attenuation within radius).
+</ResponseField>
+
+---
+
+## SpotLight
+
+`SpotLight` emits a cone of light in the direction the `GameObject` faces — useful for flashlights, stage lighting, and vehicle headlights. The cone is defined by inner and outer angles; the area between the two angles is where the light fades from full intensity to zero.
+
+```csharp
+var go = new GameObject( "Flashlight" );
+var spot = go.Components.Create<SpotLight>();
+spot.LightColor = Color.White * 3.0f;
+spot.Radius = 600;
+spot.ConeInner = 20;
+spot.ConeOuter = 40;
+```
+
+<ResponseField name="Radius" type="float" default="500">
+  Maximum range of the spotlight in world units.
+</ResponseField>
+
+<ResponseField name="ConeInner" type="float" default="15" range="0-90">
+  The half-angle (degrees) of the inner cone where light is at full intensity.
+</ResponseField>
+
+<ResponseField name="ConeOuter" type="float" default="45" range="0-90">
+  The half-angle (degrees) of the outer cone edge. Light fades to zero between `ConeInner` and `ConeOuter`.
+</ResponseField>
+
+<ResponseField name="Attenuation" type="float" default="1.0" range="0-10">
+  Quadratic falloff coefficient, same as `PointLight.Attenuation`.
+</ResponseField>
+
+<ResponseField name="Cookie" type="Texture">
+  An optional texture projected by the spotlight. Use a black-and-white cookie to shape the beam (for example, a window frame pattern).
+</ResponseField>
+
+---
+
+## AmbientLight
+
+`AmbientLight` adds a global fill light applied uniformly to all surfaces in the scene. It is the simplest way to prevent areas shadowed by `DirectionalLight` from going completely black.
+
+```csharp
+var go = new GameObject( "Ambient" );
+var ambient = go.Components.Create<AmbientLight>();
+ambient.Color = new Color( 0.05f, 0.05f, 0.1f );
+```
+
+<ResponseField name="Color" type="Color" default="Gray">
+  The ambient light color applied globally outside any light probes. Use low-intensity values — typical ambient colors are below 0.1 in linear space.
+</ResponseField>
+
+<Note>
+`AmbientLight` replaces the `SkyColor` property on `DirectionalLight` from earlier versions of s&box. Prefer `AmbientLight` for new projects.
+</Note>
+
+---
+
+## EnvmapProbe
+
+`EnvmapProbe` captures a cubemap of the environment from its location and applies it as specular reflections to nearby surfaces. Probes can be baked offline, rendered once on load, updated in real time, or use a manually provided texture.
+
+```csharp
+var go = new GameObject( "Reflection Probe" );
+var probe = go.Components.Create<EnvmapProbe>();
+probe.Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
+probe.Resolution = EnvmapProbe.CubemapResolution.Medium;
+probe.Bounds = BBox.FromPositionAndSize( 0, 512 );
+```
+
+### Mode
+
+<ResponseField name="Mode" type="EnvmapProbe.EnvmapProbeMode" default="Baked">
+  Controls how the probe's cubemap texture is sourced.
+
+  | Mode | Behavior |
+  |---|---|
+  | `Baked` | Uses the `BakedTexture` property set during scene baking. |
+  | `Realtime` | Renders the cubemap dynamically according to `UpdateStrategy`. |
+  | `CustomTexture` | Uses the texture assigned to the `Texture` property. |
+</ResponseField>
+
+<ResponseField name="Texture" type="Texture">
+  The custom cubemap texture used when `Mode` is `CustomTexture`.
+</ResponseField>
+
+<ResponseField name="BakedTexture" type="Texture">
+  The pre-baked cubemap texture used when `Mode` is `Baked`. Set automatically during baking.
+</ResponseField>
+
+### Volume and blending
+
+<ResponseField name="Projection" type="ProjectionMode">
+  Whether the cubemap is projected using `Box` or `Sphere` projection. Box projection corrects parallax inside enclosed rooms; sphere is appropriate for open areas.
+</ResponseField>
+
+<ResponseField name="Bounds" type="BBox" default="(±512, ±512, ±512)">
+  The world-space bounding volume within which this probe influences surfaces.
+</ResponseField>
+
+<ResponseField name="Feathering" type="float" default="8.0" range="-32 to 32">
+  Distance over which the probe's influence blends in or out at the edges of `Bounds`. Positive values create a soft falloff; negative values create a hard edge.
+</ResponseField>
+
+<ResponseField name="TintColor" type="Color" default="White">
+  A multiplicative tint applied to the captured cubemap. Use to warm or cool reflections without re-capturing.
+</ResponseField>
+
+<ResponseField name="Priority" type="int" default="0" range="0-100">
+  When multiple probes overlap, the one with the highest priority wins.
+</ResponseField>
+
+### Rendering (Realtime / Baked)
+
+<ResponseField name="Resolution" type="EnvmapProbe.CubemapResolution" default="Small (128×128)">
+  Resolution of the captured cubemap. Higher resolutions show more detail but use more GPU memory and baking time.
+
+  | Value | Resolution |
+  |---|---|
+  | `Small` | 128 × 128 |
+  | `Medium` | 256 × 256 |
+  | `Large` | 512 × 512 |
+  | `Huge` | 1024 × 1024 |
+</ResponseField>
+
+<ResponseField name="ZNear" type="float" default="16">
+  Near clip distance for the probe's capture camera.
+</ResponseField>
+
+<ResponseField name="ZFar" type="float" default="4096">
+  Far clip distance for the probe's capture camera.
+</ResponseField>
+
+### Realtime update strategy
+
+<ResponseField name="UpdateStrategy" type="EnvmapProbe.CubemapDynamicUpdate" default="OnEnabled">
+  Controls how often the realtime cubemap is re-rendered.
+
+  | Value | When it updates |
+  |---|---|
+  | `OnEnabled` | Once when the component is enabled (or on demand via `MultiBounce`). |
+  | `EveryFrame` | Every frame. Expensive — avoid unless necessary. |
+  | `FrameInterval` | Every `FrameInterval` frames. |
+  | `TimeInterval` | Every `DelayBetweenUpdates` seconds. |
+</ResponseField>
+
+<ResponseField name="MaxDistance" type="float" default="512">
+  Only updates dynamically when the camera is within this distance of the probe.
+</ResponseField>
+
+<ResponseField name="FrameInterval" type="int" default="5">
+  Number of frames between updates when `UpdateStrategy` is `FrameInterval`. Range 0–16.
+</ResponseField>
+
+<ResponseField name="DelayBetweenUpdates" type="float" default="0.1">
+  Seconds between updates when `UpdateStrategy` is `TimeInterval`. Range 0–10.
+</ResponseField>
+
+<ResponseField name="MultiBounce" type="bool" default="false">
+  When `true` and `UpdateStrategy` is `OnEnabled`, the probe renders 4 bounces on startup to converge inter-reflection. Adds cost on load.
+</ResponseField>
+
+<ResponseField name="Dirty" type="bool">
+  Setting this to `true` forces the probe to re-render on the next frame, regardless of update strategy.
+</ResponseField>
+
+---
+
+## Lighting tips
+
+<CardGroup cols={2}>
+  <Card title="Shadow quality vs performance" icon="sliders">
+    Keep `ShadowCascadeCount` at 2 for indoor scenes. Use 4 only for large outdoor environments where far-field shadows are visible.
+  </Card>
+  <Card title="PointLight vs SpotLight" icon="lightbulb">
+    Prefer `SpotLight` wherever a surface or direction is obvious — it costs less per shadow draw call and avoids wasted light on areas you cannot see.
+  </Card>
+  <Card title="EnvmapProbe placement" icon="cube">
+    Place one probe per distinct enclosed area. Enable `Projection = Box` for rooms and corridors so reflections are parallax-corrected.
+  </Card>
+  <Card title="Ambient fill" icon="sun">
+    Set `AmbientLight.Color` to a low-saturation complement of your `DirectionalLight` color (e.g., a cool blue ambient for a warm orange sun) for natural-looking shadowed areas.
+  </Card>
+</CardGroup>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Rendering guide" icon="eye" href="/guides/rendering">
+    Overview of the rendering pipeline and post-processing.
+  </Card>
+  <Card title="CameraComponent" icon="video" href="/api/camera-component">
+    Camera settings, post-process anchors, and HUD rendering.
+  </Card>
+  <Card title="Shaders guide" icon="code" href="/guides/shaders">
+    Writing shaders that react to scene lights and environment maps.
+  </Card>
+  <Card title="Scene & GameObjects" icon="sitemap" href="/concepts/scene-gameobject">
+    How components attach to GameObjects.
+  </Card>
+</CardGroup>

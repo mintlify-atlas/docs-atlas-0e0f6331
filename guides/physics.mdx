@@ -1,0 +1,472 @@
+---
+title: "s&box Physics: Bodies, Shapes, Raycasting & Joints"
+description: "Create PhysicsBody and PhysicsShape instances, run raycasts with PhysicsTrace, and constrain objects using joints and springs in s&box."
+keywords: ["physics", "PhysicsBody", "PhysicsWorld", "PhysicsTrace", "raycasting", "PhysicsShape", "joints", "spring", "rigidbody"]
+---
+
+The s&box physics system gives you direct access to rigid-body simulation through `PhysicsBody`, world-level configuration via `PhysicsWorld`, geometry queries through `PhysicsTrace`, collision shapes with `PhysicsShape`, and constraints using `PhysicsJoint` and `PhysicsSpring`. This page covers how to create and work with each of these types in your C# components.
+
+<Note>
+  The scene automatically creates and manages a `PhysicsWorld` for you. You only need to instantiate one yourself if you want to run a secondary, isolated simulation.
+</Note>
+
+## PhysicsWorld
+
+`PhysicsWorld` is the container for all physics simulation. Every active scene owns one. You can access it via a component's `Scene.PhysicsWorld` property.
+
+```csharp
+// Adjust gravity for a low-gravity level
+Scene.PhysicsWorld.Gravity = new Vector3( 0, 0, -200 );
+
+// Enable continuous collision detection (default)
+Scene.PhysicsWorld.SimulationMode = PhysicsSimulationMode.Continuous;
+
+// Increase sub-steps for better stacking stability at low tick rates
+Scene.PhysicsWorld.SubSteps = 2;
+```
+
+<CardGroup cols={2}>
+  <Card title="Gravity" icon="arrow-down">
+    Set `Gravity` as a `Vector3`. The default points downward along Z.
+  </Card>
+  <Card title="SimulationMode" icon="circle-dot">
+    `Continuous` (default) prevents fast objects tunnelling through thin walls. `Discrete` is cheaper but less accurate.
+  </Card>
+  <Card title="SubSteps" icon="layer-group">
+    Break each tick into multiple steps. Higher values improve stacking stability at the cost of CPU.
+  </Card>
+  <Card title="SleepingEnabled" icon="moon">
+    Bodies automatically sleep after a period of inactivity. Disable if you need every body to tick every frame.
+  </Card>
+</CardGroup>
+
+### Collision callbacks
+
+Subscribe to world-level intersection events to react when any two bodies meet.
+
+```csharp
+protected override void OnStart()
+{
+    Scene.PhysicsWorld.OnIntersectionStart = OnCollide;
+}
+
+void OnCollide( PhysicsIntersection intersection )
+{
+    Log.Info( $"{intersection.Self.Body.GameObject?.Name} hit {intersection.Other.Body.GameObject?.Name}" );
+    Log.Info( $"Contact point: {intersection.Contact.Point}, speed: {intersection.Contact.NormalSpeed}" );
+}
+```
+
+---
+
+## PhysicsBody
+
+A `PhysicsBody` is a single rigid body in the simulation. Each body is made from one or more `PhysicsShape` primitives.
+
+### Body types
+
+| Type | Behaviour |
+|---|---|
+| `Dynamic` | Fully simulated — responds to forces, gravity, and collisions. |
+| `Keyframed` | Moved programmatically; pushes dynamic objects but ignores forces. |
+| `Static` | Never moves; used for world geometry. |
+
+```csharp
+var body = new PhysicsBody( Scene.PhysicsWorld );
+body.BodyType = PhysicsBodyType.Dynamic;
+body.Position = WorldPosition;
+body.GravityEnabled = true;
+body.Mass = 10.0f;
+body.LinearDamping = 0.1f;
+body.AngularDamping = 0.1f;
+```
+
+### Adding shapes
+
+Shapes define the collision geometry. A body supports any combination of primitives.
+
+```csharp
+// Sphere
+body.AddSphereShape( Vector3.Zero, radius: 16.0f );
+
+// Box — position and rotation are relative to the body origin
+body.AddBoxShape( Vector3.Zero, Rotation.Identity, new Vector3( 32, 32, 32 ) );
+
+// Capsule — two end-cap centres plus radius
+body.AddCapsuleShape( Vector3.Down * 32, Vector3.Up * 32, radius: 16.0f );
+
+// Convex hull from point cloud
+body.AddHullShape( Vector3.Zero, Rotation.Identity, points );
+
+// Mesh — static collision only; cannot be simulated
+body.AddMeshShape( vertices, indices );
+```
+
+### Applying forces and impulses
+
+<Tabs>
+  <Tab title="Impulse (instant)">
+    Use impulses for discrete events like bullet impacts or explosions.
+
+    ```csharp
+    // Apply at centre of mass
+    body.ApplyImpulse( Vector3.Up * 500 );
+
+    // Apply at a world-space point (adds torque)
+    body.ApplyImpulseAt( hitPosition, Vector3.Up * 500 );
+
+    // Angular impulse (spin)
+    body.ApplyAngularImpulse( new Vector3( 0, 0, 100 ) );
+    ```
+  </Tab>
+  <Tab title="Force (continuous)">
+    Forces are accumulated and applied once per physics tick, scaled by the timestep.
+
+    ```csharp
+    // Called each physics frame
+    body.ApplyForce( new Vector3( 0, 0, 9.81f ) * body.Mass ); // anti-gravity
+    body.ApplyForceAt( thrusterPosition, thrustVector );
+    body.ApplyTorque( torqueVector );
+    ```
+  </Tab>
+  <Tab title="Smooth move">
+    Use `SmoothMove` to drag a body toward a target without breaking the simulation — ideal for grab mechanics.
+
+    ```csharp
+    protected override void OnFixedUpdate()
+    {
+        body.SmoothMove( targetPosition, smoothTime: 0.1f, Time.Delta );
+    }
+    ```
+  </Tab>
+</Tabs>
+
+### Sleeping
+
+Bodies automatically sleep when their speed drops below `SleepThreshold`. Wake a body to force it to re-simulate.
+
+```csharp
+body.AutoSleep = true;
+body.SleepThreshold = 5.0f; // units/sec
+body.Sleeping = false;      // wake it up
+```
+
+### Collision events per-body
+
+You can listen for intersections on a specific body rather than the whole world.
+
+```csharp
+body.EnableTouch = true;
+body.OnIntersectionStart = c =>
+{
+    Log.Info( $"Touched {c.Other.Body.GameObject?.Name}" );
+};
+body.OnIntersectionEnd = c =>
+{
+    Log.Info( "Contact ended" );
+};
+```
+
+### Enhanced CCD and precise contacts
+
+For fast-moving projectiles or player-like bodies enable these flags:
+
+```csharp
+body.EnhancedCcd = true;      // sub-step CCD against dynamic bodies
+body.PreciseContacts = true;  // recompute contacts every frame — avoids ghost collisions
+```
+
+---
+
+## PhysicsShape
+
+A `PhysicsShape` represents one collision primitive attached to a `PhysicsBody`. Retrieve all shapes on a body via `body.Shapes`.
+
+```csharp
+foreach ( var shape in body.Shapes )
+{
+    Log.Info( $"Type: {shape.ShapeType}, Trigger: {shape.IsTrigger}" );
+
+    // Read the surface material controlling friction and collision sounds
+    Log.Info( $"Surface: {shape.SurfaceMaterial}" );
+}
+```
+
+### Triggers
+
+Set `IsTrigger = true` to make a shape detect overlaps without producing solid collisions.
+
+```csharp
+var shape = body.AddSphereShape( Vector3.Zero, 64.0f );
+shape.IsTrigger = true;
+shape.EnableTouch = true;
+```
+
+### Friction and surface velocity
+
+```csharp
+shape.Friction = 0.8f;
+
+// Conveyor belt — set a local surface velocity
+shape.SurfaceVelocity = Vector3.Forward * 100.0f;
+```
+
+### Removing a shape
+
+```csharp
+shape.Remove(); // releases native resources; do not use the reference afterward
+```
+
+---
+
+## PhysicsTrace and raycasting
+
+`PhysicsWorld.Trace` returns a `PhysicsTraceBuilder` you chain to describe the query, then call `Run()` or `RunAll()`.
+
+### Ray queries
+
+```csharp
+var result = Scene.PhysicsWorld.Trace
+    .Ray( WorldPosition, WorldPosition + Vector3.Forward * 1000 )
+    .Run();
+
+if ( result.Hit )
+{
+    Log.Info( $"Hit {result.Body?.GameObject?.Name}" );
+    Log.Info( $"Normal: {result.Normal}" );
+    Log.Info( $"Surface: {result.Surface?.ResourceName}" );
+    Log.Info( $"Fraction: {result.Fraction}" ); // 0..1 along the ray
+}
+```
+
+### Shape-cast queries
+
+Instead of a zero-radius ray, cast a volume along a path.
+
+<CodeGroup>
+```csharp Sphere cast
+var result = Scene.PhysicsWorld.Trace
+    .Sphere( radius: 16.0f, from: start, to: end )
+    .Run();
+```
+
+```csharp Box cast
+var result = Scene.PhysicsWorld.Trace
+    .Box( extents: new Vector3( 32, 32, 64 ), from: start, to: end )
+    .Run();
+```
+
+```csharp Capsule cast
+var capsule = new Capsule( Vector3.Down * 24, Vector3.Up * 24, radius: 16 );
+var result = Scene.PhysicsWorld.Trace
+    .Capsule( capsule, from: start, to: end )
+    .Run();
+```
+</CodeGroup>
+
+### Filtering
+
+```csharp
+// Ignore a specific tag
+var result = Scene.PhysicsWorld.Trace
+    .Ray( start, end )
+    .IgnoreStatic()    // skip world geometry
+    .Run();
+
+// Custom per-shape callback
+var result = Scene.PhysicsWorld.Trace
+    .Ray( start, end )
+    .Filter( shape => shape.Body != myOwnBody )
+    .Run();
+
+// Include trigger volumes
+var result = Scene.PhysicsWorld.Trace
+    .Ray( start, end )
+    .HitTriggers()
+    .Run();
+```
+
+### PhysicsTraceResult fields
+
+| Field | Type | Description |
+|---|---|---|
+| `Hit` | `bool` | Whether the trace struck anything. |
+| `StartedSolid` | `bool` | The trace began inside a solid. |
+| `HitPosition` | `Vector3` | World position of the first contact. |
+| `EndPosition` | `Vector3` | Where the trace ended (same as `HitPosition` on a hit). |
+| `Normal` | `Vector3` | Surface normal at the contact point. |
+| `Fraction` | `float` | 0–1 distance along the trace. |
+| `Body` | `PhysicsBody` | The body that was hit. |
+| `Shape` | `PhysicsShape` | The specific shape that was hit. |
+| `Surface` | `Surface` | Physical surface properties. |
+| `Tags` | `string[]` | Tags on the hit shape. |
+| `Distance` | `float` | Length between start and end positions. |
+
+### Returning all hits
+
+```csharp
+var hits = Scene.PhysicsWorld.Trace
+    .Sphere( 32.0f, start, end )
+    .RunAll();
+
+foreach ( var hit in hits )
+{
+    Log.Info( $"Hit at fraction {hit.Fraction}" );
+}
+```
+
+---
+
+## PhysicsJoint
+
+Joints constrain two bodies relative to each other. All joints are created via static factory methods on `PhysicsJoint`.
+
+<CardGroup cols={2}>
+  <Card title="Fixed joint" icon="lock">
+    Rigidly welds two bodies together, optionally with spring softness.
+  </Card>
+  <Card title="Spring / length joint" icon="link">
+    Keeps two bodies within a min/max distance, like a rope or elastic band.
+  </Card>
+  <Card title="Hinge joint" icon="rotate-right">
+    Allows rotation around a single axis, like a door or wheel axle.
+  </Card>
+  <Card title="Ball socket joint" icon="circle">
+    Allows free rotation in any direction from a shared anchor point.
+  </Card>
+  <Card title="Slider joint" icon="arrows-left-right">
+    Constrains movement to a single linear axis within min/max limits.
+  </Card>
+  <Card title="Upright joint" icon="arrow-up">
+    Keeps a body aligned to a reference orientation — useful for ragdolls.
+  </Card>
+</CardGroup>
+
+### Creating a fixed joint
+
+```csharp
+using Sandbox.Physics;
+
+var joint = PhysicsJoint.CreateFixed(
+    bodyA.WorldPoint( attachA ),
+    bodyB.WorldPoint( attachB )
+);
+
+// Limit the force before the joint breaks
+joint.Strength = 5000.0f;
+joint.AngularStrength = 3000.0f;
+
+// React when it breaks
+joint.OnBreak += () => Log.Info( "Joint broke!" );
+```
+
+### Spring joint (rope / elastic)
+
+```csharp
+// Rope — no minimum, enforces maximum length
+var rope = PhysicsJoint.CreateLength(
+    bodyA.LocalPoint( Vector3.Zero ),
+    bodyB.LocalPoint( Vector3.Zero ),
+    maxLength: 200.0f
+);
+
+// Spring — bounces between min and max like a bungee cord
+var spring = PhysicsJoint.CreateSpring(
+    bodyA.LocalPoint( Vector3.Zero ),
+    bodyB.LocalPoint( Vector3.Zero ),
+    minLength: 50.0f,
+    maxLength: 150.0f
+);
+```
+
+### Hinge joint
+
+```csharp
+// Bodies rotate around their local X axis
+var hinge = PhysicsJoint.CreateHinge(
+    bodyA.LocalPoint( pivotLocal ),
+    bodyB.LocalPoint( pivotLocal )
+);
+
+hinge.Collisions = false; // prevent the two bodies colliding with each other
+```
+
+### Ball socket joint
+
+```csharp
+// Anchor in world space
+var ballSocket = PhysicsJoint.CreateBallSocket(
+    bodyA, bodyB,
+    origin: worldAnchorPoint
+);
+```
+
+### PhysicsSpring settings
+
+`PhysicsSpring` configures the softness and damping of a joint. It applies to `FixedJoint` and can be used wherever spring parameters are accepted.
+
+```csharp
+var spring = new PhysicsSpring(
+    frequency: 5.0f,  // stiffness — oscillations per second
+    damping:   0.7f,  // 0 = no damping, 1 = critically damped
+    maximum:   1000.0f // maximum force (for weld joints)
+);
+```
+
+### Removing a joint
+
+```csharp
+joint.Remove(); // releases the constraint; bodies simulate independently afterward
+```
+
+---
+
+## Complete example: physics prop
+
+The following component creates a dynamic physics prop on `OnStart`, applies an explosion impulse, and logs when it collides with something.
+
+```csharp
+using Sandbox;
+using Sandbox.Physics;
+
+public class PhysicsProp : Component
+{
+    PhysicsBody _body;
+
+    protected override void OnStart()
+    {
+        _body = new PhysicsBody( Scene.PhysicsWorld );
+        _body.BodyType = PhysicsBodyType.Dynamic;
+        _body.Position = WorldPosition;
+        _body.Component = this;
+        _body.Mass = 5.0f;
+        _body.AddBoxShape( Vector3.Zero, Rotation.Identity, new Vector3( 24, 24, 24 ) );
+        _body.EnableTouch = true;
+        _body.OnIntersectionStart = OnHit;
+
+        // Throw upward
+        _body.ApplyImpulse( Vector3.Up * 800 );
+    }
+
+    protected override void OnFixedUpdate()
+    {
+        // Keep the visual object in sync with the physics body
+        WorldPosition = _body.GetLerpedTransform( Time.Now ).Position;
+        WorldRotation = _body.Rotation;
+    }
+
+    void OnHit( PhysicsIntersection c )
+    {
+        Log.Info( $"Hit at {c.Contact.Point} with speed {c.Contact.NormalSpeed}" );
+    }
+
+    protected override void OnDestroy()
+    {
+        _body?.Remove();
+    }
+}
+```
+
+<Tip>
+  Call `body.GetLerpedTransform( Time.Now )` to get a smoothly interpolated transform between physics ticks. This prevents visible jitter when the render rate is higher than the physics tick rate.
+</Tip>

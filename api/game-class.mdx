@@ -1,0 +1,195 @@
+---
+title: 'Game static class — s&box global state and utilities'
+description: 'Full API reference for the Game static class: state properties like InGame and IsEditor, screenshot methods, scene tracing, random, and session management.'
+keywords: ['Game', 'IsEditor', 'InGame', 'IsServer', 'IsClient', 'TakeScreenshot', 'AppId', 'Ident']
+---
+
+The `Game` static class is the top-level entry point for global game state in s&box. It exposes properties to check the current runtime context, methods for managing the session lifecycle, and convenience accessors for tracing and randomness that are safe to call from any component.
+
+## Properties
+
+### Runtime context
+
+<ResponseField name="Game.InGame" type="bool">
+  Returns `true` when a game instance is active — that is, the player is not sitting in the main menu. Equivalent to checking whether `IGameInstance.Current` is non-null.
+</ResponseField>
+
+<ResponseField name="Game.IsEditor" type="bool">
+  Returns `true` when s&box is running with the editor enabled. Use this to gate editor-only logic such as gizmo drawing or inspector helpers.
+</ResponseField>
+
+<ResponseField name="Game.IsMainMenuVisible" type="bool">
+  Returns `true` when the main menu is visible (i.e. no game instance is active). This value is available server-side but reflects the state of the host.
+</ResponseField>
+
+<ResponseField name="Game.IsRunningInVR" type="bool">
+  Returns `true` when the VR system is active and the player is wearing a headset.
+</ResponseField>
+
+<ResponseField name="Game.IsRunningOnHandheld" type="bool">
+  Returns `true` when running on Steam Deck. Always `false` server-side.
+</ResponseField>
+
+<ResponseField name="Game.IsRecordingVideo" type="bool">
+  Returns `true` while s&box is capturing a video (`video` console command or F6).
+</ResponseField>
+
+<ResponseField name="Game.IsClosing" type="bool">
+  Set to `true` just before the game closes. Useful for skipping expensive teardown work in `OnDisabled` / `OnDestroy`.
+</ResponseField>
+
+### Identity
+
+<ResponseField name="Game.AppId" type="ulong">
+  The Steam App ID for s&box.
+</ResponseField>
+
+<ResponseField name="Game.Ident" type="string">
+  The identifier of the currently loaded game, for example `facepunch.sandbox`. Empty when no game is loaded.
+</ResponseField>
+
+<ResponseField name="Game.SteamId" type="SteamId">
+  The local player's Steam ID.
+</ResponseField>
+
+### Scene accessors
+
+<ResponseField name="Game.PhysicsTrace" type="PhysicsTraceBuilder">
+  Starts a physics-only trace against the current active scene's physics world. Shorthand for `Game.ActiveScene.PhysicsWorld.Trace`.
+</ResponseField>
+
+<ResponseField name="Game.SceneTrace" type="SceneTrace">
+  Starts a combined physics + hitbox trace against the current active scene. Shorthand for `Game.ActiveScene.Trace`.
+</ResponseField>
+
+### Randomness
+
+<ResponseField name="Game.Random" type="System.Random">
+  A shared `Random` instance that is automatically re-seeded each tick. Use this rather than constructing your own `Random` to ensure deterministic replays.
+</ResponseField>
+
+### Persistence
+
+<ResponseField name="Game.Cookies" type="CookieContainer">
+  Persistent key/value storage for the current game. Values are serialized to JSON on disk and survive restarts. Use cookies to store per-user preferences or session tokens.
+</ResponseField>
+
+<ResponseField name="Game.Language" type="LanguageContainer">
+  Access to the localization system. Use it to retrieve translated phrases by key.
+</ResponseField>
+
+<ResponseField name="Game.TypeLibrary" type="Sandbox.Internal.TypeLibrary">
+  The runtime reflection system for the current game context. Lets you find, inspect, and instantiate types by name or ID — a sandboxed alternative to .NET reflection.
+</ResponseField>
+
+## Methods
+
+### Screenshots
+
+<ResponseField name="Game.TakeScreenshot()" type="void">
+  Captures a screenshot at the current resolution and saves it to the player's Steam screenshots library. Also available as the `screenshot` console command.
+</ResponseField>
+
+<ResponseField name="Game.TakeHighResScreenshot(int width, int height)" type="void">
+  Captures a high-resolution screenshot at the specified pixel dimensions using the active scene camera. Available as `screenshot_highres`.
+
+  <Expandable title="Parameters">
+    <ParamField path="width" type="int" required>
+      Width of the output image in pixels.
+    </ParamField>
+    <ParamField path="height" type="int" required>
+      Height of the output image in pixels.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+### Session management
+
+<ResponseField name="Game.Load(string gameIdent, bool keepClients)" type="void">
+  Loads a different game by its ident. If called while a networked session is active and `keepClients` is `true`, a reconnect message is sent to clients before the host reloads.
+
+  <Expandable title="Parameters">
+    <ParamField path="gameIdent" type="string" required>
+      The ident of the game to load, e.g. `"facepunch.sandbox"`.
+    </ParamField>
+    <ParamField path="keepClients" type="bool" required>
+      When `true`, connected clients receive a reconnect signal so they can follow the host to the new game.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="Game.Close()" type="void">
+  Closes the current game. In the editor this exits play mode. In standalone builds it exits the application after disconnecting from any active session.
+</ResponseField>
+
+<ResponseField name="Game.Disconnect()" type="void">
+  Disconnects from the current game session without exiting the application.
+</ResponseField>
+
+### Randomness
+
+<ResponseField name="Game.SetRandomSeed(int seed)" type="void">
+  Sets the seed used by `Game.Random`. Call this at the start of a round to produce reproducible outcomes across clients.
+
+  <Expandable title="Parameters">
+    <ParamField path="seed" type="int" required>
+      The seed value. The same seed produces the same sequence of values from `Game.Random`.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+### Web
+
+<ResponseField name="Game.CreateWebSurface()" type="WebSurface">
+  Creates a sandboxed web surface. The surface is limited in what URLs it can reach.
+</ResponseField>
+
+## Usage examples
+
+<CodeGroup>
+
+```csharp Checking context
+// Gate editor-only drawing
+if ( Game.IsEditor )
+{
+    Gizmo.Draw.LineSphere( WorldPosition, 32f );
+}
+
+// Check if we're in a game
+if ( Game.InGame )
+{
+    Log.Info( $"Playing: {Game.Ident}" );
+}
+```
+
+```csharp Taking a screenshot
+// Standard screenshot (saved to Steam)
+Game.TakeScreenshot();
+
+// High-resolution screenshot
+Game.TakeHighResScreenshot( 3840, 2160 );
+```
+
+```csharp Seeded randomness
+// Seed randomness at round start for deterministic results
+Game.SetRandomSeed( 42 );
+var roll = Game.Random.Next( 1, 7 ); // same on all clients if all seeded identically
+```
+
+</CodeGroup>
+
+<Note>
+  `Game.IsEditor` and `Game.IsRunningOnHandheld` are always `false` on dedicated
+  servers. Use `Networking.IsHost` to check host authority instead.
+</Note>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Networking" icon="network-wired" href="/api/networking">
+    Connection management, lobby creation, and `Networking.IsHost`.
+  </Card>
+  <Card title="Input" icon="gamepad" href="/api/input">
+    Read player actions, analog values, and keyboard state.
+  </Card>
+</CardGroup>

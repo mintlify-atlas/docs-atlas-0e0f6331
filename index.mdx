@@ -1,133 +1,65 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "s&box: Modern Game Engine on Source 2 & .NET"
+description: "s&box is a game engine on Source 2 and .NET with component-based scenes, real-time hot-reloading, built-in multiplayer networking, and a visual editor."
 ---
 
-## Setting up
+s&box is a modern game engine that combines Valve's Source 2 rendering pipeline with the latest .NET technology. It provides everything you need to build multiplayer games: a component-based scene system, real-time C# hot-reloading, integrated networking, a visual scripting editor, and a rich suite of built-in components — all accessible from a polished game editor.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/getting-started/installation">
+    Get s&box via Steam or build the engine from source in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Your first project" icon="rocket" href="/getting-started/first-project">
+    Create a new project, add your first component, and run your game.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Scene & GameObjects" icon="cubes" href="/concepts/scene-gameobject">
+    Understand the core building blocks of every s&box game.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Components" icon="puzzle-piece" href="/concepts/components">
+    Learn how to write C# components that power your GameObjects.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Explore by topic
 
-Everything you need to create world-class documentation.
+<CardGroup cols={2}>
+  <Card title="Scripting" icon="code" href="/guides/scripting-basics">
+    Write C# components, use lifecycle callbacks, and work with the editor.
+  </Card>
+  <Card title="Networking" icon="network-wired" href="/guides/networking-overview">
+    Build multiplayer games with synced properties and RPCs.
+  </Card>
+  <Card title="Physics & Gameplay" icon="person-running" href="/guides/physics">
+    Rigid bodies, raycasting, character controllers, and more.
+  </Card>
+  <Card title="Rendering & UI" icon="display" href="/guides/rendering">
+    Graphics, shaders, post-processing, and the HTML/Razor UI system.
+  </Card>
+  <Card title="Action Graphs" icon="diagram-project" href="/guides/action-graphs">
+    Visual, no-code scripting built directly into the s&box editor.
+  </Card>
+  <Card title="API Reference" icon="book" href="/api/gameobject">
+    Full reference for GameObject, Component, Input, Networking, and more.
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Get up and running
 
-## Make your content agent ready
+<Steps>
+  <Step title="Install s&box">
+    Download s&box from [Steam](https://store.steampowered.com/app/590830/sbox/) or clone and build from source. See [Installation](/getting-started/installation).
+  </Step>
+  <Step title="Create a project">
+    Open the s&box editor and create a new project. Follow the [First Project](/getting-started/first-project) guide to scaffold your game.
+  </Step>
+  <Step title="Write your first component">
+    Add a C# script, extend `Component`, and override `OnUpdate()`. Changes hot-reload instantly — no restart needed.
+  </Step>
+  <Step title="Go multiplayer">
+    Add `[Sync]` to a property and call `Rpc.Broadcast()` on a method to synchronize state across clients. See the [Networking guide](/guides/networking-overview).
+  </Step>
+</Steps>
 
-Make your docs work for humans and AI agents alike.
-
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
-  </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
-  </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
-  </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
-  </Card>
-</Columns>
-
-## Need inspiration?
-
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Note>
+  s&box games are written in C# and run on .NET 10. The editor is available on Windows via Steam. Building from source requires Visual Studio 2022+ and the .NET 10 SDK.
+</Note>

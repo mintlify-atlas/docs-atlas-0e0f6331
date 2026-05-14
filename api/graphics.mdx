@@ -1,0 +1,480 @@
+---
+title: 'Graphics API — draw calls, shaders, and GPU buffers'
+description: 'Reference for the s&box Graphics class: Draw, Blit, GrabFrameTexture, RenderAttributes, RenderTarget, ComputeShader, and GpuBuffer for custom rendering.'
+keywords: ['Graphics', 'Draw', 'Blit', 'RenderTarget', 'RenderAttributes', 'ComputeShader', 'GpuBuffer', 'shader', 'rendering']
+---
+
+The `Graphics` static class is the primary interface for issuing draw calls and managing GPU resources in s&box. It is only valid inside a rendering block (e.g. a `SceneCustomObject.OnRender` callback). Supporting types — `RenderAttributes`, `RenderTarget`, `ComputeShader`, and `GpuBuffer` — let you pass data to shaders, render off-screen, and run compute workloads.
+
+<Warning>
+  Most `Graphics` methods throw an exception if called outside a render block.
+  `Graphics.IsActive` is `true` when it is safe to call rendering methods.
+  `Graphics.FlushGPU()` is an exception and can be called anywhere.
+</Warning>
+
+## Graphics static class
+
+### State
+
+<ResponseField name="Graphics.IsActive" type="bool">
+  `true` when executing inside a render block. Use this guard before issuing draw calls from code that may run both inside and outside rendering.
+</ResponseField>
+
+<ResponseField name="Graphics.LayerType" type="SceneLayerType">
+  The current render layer — opaque, transparent, shadow, or other. Use this to conditionally emit draw calls only for the appropriate pass.
+</ResponseField>
+
+<ResponseField name="Graphics.Viewport" type="Rect">
+  Gets or sets the current pixel viewport rectangle. Setting this changes the scissor region for subsequent draw calls.
+</ResponseField>
+
+<ResponseField name="Graphics.Attributes" type="RenderAttributes">
+  The `RenderAttributes` bag for the current render context. Set material parameters here before calling `Draw` or `Blit`. Cleared at the end of the render block.
+</ResponseField>
+
+<ResponseField name="Graphics.RenderTarget" type="RenderTarget">
+  Gets or sets the active render target. Setting a non-null value binds that target and resizes the viewport to match. Set back to `null` to restore the default framebuffer.
+</ResponseField>
+
+### Camera
+
+<ResponseField name="Graphics.CameraTransform" type="Transform">
+  The world-space transform of the camera for the current view.
+</ResponseField>
+
+<ResponseField name="Graphics.CameraPosition" type="Vector3">
+  The world-space position of the active camera.
+</ResponseField>
+
+<ResponseField name="Graphics.CameraRotation" type="Rotation">
+  The world-space rotation of the active camera.
+</ResponseField>
+
+<ResponseField name="Graphics.FieldOfView" type="float">
+  The field of view of the active camera in degrees.
+</ResponseField>
+
+<ResponseField name="Graphics.Frustum" type="Frustum">
+  The view frustum of the currently rendering camera. Use this for custom visibility checks.
+</ResponseField>
+
+### Draw calls
+
+<ResponseField name="Graphics.Draw(Span&lt;Vertex&gt; vertices, int vertCount, Material material, RenderAttributes attributes, PrimitiveType primitiveType)" type="void">
+  Draws a span of `Vertex` values with the given material.
+
+  <Expandable title="Parameters">
+    <ParamField path="vertices" type="Span&lt;Vertex&gt;" required>
+      The vertex data to draw.
+    </ParamField>
+    <ParamField path="vertCount" type="int" required>
+      Number of vertices to consume from the span.
+    </ParamField>
+    <ParamField path="material" type="Material" required>
+      The material (shader) to use for this draw call.
+    </ParamField>
+    <ParamField path="attributes" type="RenderAttributes">
+      Optional. Additional render attributes. Defaults to `Graphics.Attributes`.
+    </ParamField>
+    <ParamField path="primitiveType" type="PrimitiveType">
+      Optional. Topology. Defaults to `PrimitiveType.Triangles`.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+An overload also accepts a `List<Vertex>` instead of a `Span<Vertex>`. An additional overload accepts `Span<ushort> indices` and `int indexCount` for indexed drawing.
+
+<ResponseField name="Graphics.Blit(Material material, RenderAttributes attributes)" type="void">
+  Draws a full-screen quad in screen space using the provided material. Your material must use a screen-space shader or it will render at the world origin.
+
+  <Expandable title="Parameters">
+    <ParamField path="material" type="Material" required>
+      A screen-space material/shader.
+    </ParamField>
+    <ParamField path="attributes" type="RenderAttributes">
+      Optional extra attributes to pass to the shader.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="Graphics.Render(SceneObject obj, Transform? transform, Color? color, Material material)" type="void">
+  Renders a `SceneObject` immediately into the current render context. Useful for rendering a specific object with a custom transform or material override.
+</ResponseField>
+
+<ResponseField name="Graphics.DrawQuad(Rect rect, Material material, Color color, RenderAttributes attributes)" type="void">
+  Draws a 2D quad at the given screen-space rectangle.
+</ResponseField>
+
+<ResponseField name="Graphics.DrawText(Rect position, string text, Color color, string fontFamily, float fontSize, float fontWeight, TextFlag flags)" type="Rect">
+  Renders text into a screen-space rectangle using `Material.UI.Text`. Returns the actual bounds of the rendered text.
+</ResponseField>
+
+<ResponseField name="Graphics.DrawIcon(Rect rect, string iconName, Color color, float fontSize, TextFlag alignment)" type="Rect">
+  Renders a Material Icons glyph. `iconName` is the lowercase icon identifier from the Material Icons library.
+</ResponseField>
+
+<ResponseField name="Graphics.DrawRoundedRectangle(Rect rect, Color color, Vector4 cornerRadius, Vector4 borderWidth, Color borderColor)" type="void">
+  Draws a rounded rectangle with optional border using `Material.UI.Box`.
+</ResponseField>
+
+<ResponseField name="Graphics.MeasureText(Rect position, string text, string fontFamily, float fontSize, float fontWeight, TextFlag flags)" type="Rect">
+  Measures the bounds of text without rendering it. Use this to compute layouts before drawing.
+</ResponseField>
+
+### Texture utilities
+
+<ResponseField name="Graphics.GrabFrameTexture(string targetName, RenderAttributes renderAttributes, DownsampleMethod downsampleMethod, int maxMips)" type="RenderTarget">
+  Copies the current color framebuffer into a temporary `RenderTarget` and registers it on `renderAttributes` under `targetName`. The texture is automatically returned to the pool at the end of the render block.
+
+  <Expandable title="Parameters">
+    <ParamField path="targetName" type="string">
+      The attribute name to bind the grabbed texture to. Defaults to `"FrameTexture"`.
+    </ParamField>
+    <ParamField path="renderAttributes" type="RenderAttributes">
+      The attribute bag to write to. Defaults to `Graphics.Attributes`.
+    </ParamField>
+    <ParamField path="downsampleMethod" type="DownsampleMethod">
+      Generates a mip chain using the specified method if set to anything other than `DownsampleMethod.None`.
+    </ParamField>
+    <ParamField path="maxMips" type="int">
+      Maximum number of mip levels to generate. `0` means generate all levels.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="Graphics.GrabDepthTexture(string targetName, RenderAttributes renderAttributes)" type="RenderTarget">
+  Copies the current depth buffer into a temporary `RenderTarget` and registers it on `renderAttributes` under `targetName`.
+</ResponseField>
+
+<ResponseField name="Graphics.CopyTexture(Texture srcTexture, Texture dstTexture)" type="void">
+  Copies pixel data between two GPU textures. Format and size must match exactly.
+</ResponseField>
+
+<ResponseField name="Graphics.CopyTexture(Texture srcTexture, Texture dstTexture, int srcMipSlice, int srcArraySlice, int dstMipSlice, int dstArraySlice)" type="void">
+  Copies a specific mip level and array slice between textures.
+</ResponseField>
+
+<ResponseField name="Graphics.SetupLighting(SceneObject obj, RenderAttributes targetAttributes)" type="void">
+  Populates `targetAttributes` with per-object lighting data for the given `SceneObject`. Call this before drawing an object that needs dynamic lighting.
+</ResponseField>
+
+<ResponseField name="Graphics.Clear(Color color, bool clearColor, bool clearDepth, bool clearStencil)" type="void">
+  Clears the active render target. All parameters default to clearing everything to the given color.
+</ResponseField>
+
+<ResponseField name="Graphics.FlushGPU()" type="void">
+  Forces the GPU to complete all pending commands synchronously. Can be called outside a render block. Use sparingly as it stalls the CPU.
+</ResponseField>
+
+### Primitive types
+
+`Graphics.PrimitiveType` controls the interpretation of vertex data:
+
+| Value | Description |
+|-------|-------------|
+| `Points` | Each vertex is an independent point. |
+| `Lines` | Every two vertices form a line segment. |
+| `LineStrip` | Vertices form a connected line strip. |
+| `Triangles` | Every three vertices form a triangle. |
+| `TriangleStrip` | Vertices form a strip of connected triangles. |
+| `*WithAdjacency` | Variants include adjacency data for geometry shaders. |
+
+## RenderAttributes
+
+`RenderAttributes` is a key/value bag that passes typed data to materials and shaders. The shader side accesses attributes with the `Attribute( "Name" )` annotation.
+
+```hlsl
+// In your shader
+float4 BorderRadius < Attribute( "BorderRadius" ); >;
+Texture2D g_tColor < Attribute( "Texture" ); SrgbRead( false ); >;
+```
+
+### Setting values
+
+`RenderAttributes` has `Set` overloads for every supported type:
+
+| C# type | Method |
+|---------|--------|
+| `int` | `Set( StringToken k, int value )` |
+| `float` / `double` | `Set( StringToken k, float value )` |
+| `bool` | `Set( StringToken k, bool value )` |
+| `string` | `Set( StringToken k, string value )` |
+| `Vector2` | `Set( StringToken k, Vector2 value )` |
+| `Vector3` | `Set( StringToken k, Vector3 value )` |
+| `Vector4` | `Set( StringToken k, Vector4 value )` |
+| `Angles` | `Set( StringToken k, Angles value )` |
+| `Matrix` | `Set( StringToken k, Matrix value )` |
+| `Texture` | `Set( StringToken k, Texture value, int mip )` |
+| `SamplerState` | `Set( StringToken k, SamplerState value )` |
+| `GpuBuffer` | `Set( StringToken k, GpuBuffer value )` |
+
+`SetData<T>( StringToken k, Span<T> value )` uploads raw struct data into a constant buffer. `T` must be a POD (blittable) struct.
+
+`SetCombo( StringToken k, int value )` sets a shader static combo by name.
+
+### Getting values
+
+Matching `Get*` methods retrieve values back from the bag: `GetBool`, `GetFloat`, `GetInt`, `GetVector`, `GetVector4`, `GetAngles`, `GetMatrix`, `GetTexture`.
+
+### Lifecycle
+
+`Graphics.Attributes` is the per-render-context bag — it is cleared automatically at the end of each render block. To pass attributes that live longer, create your own `RenderAttributes` instance:
+
+```csharp
+var attrs = new RenderAttributes();
+attrs.Set( "MyParam", 42.0f );
+Graphics.Blit( myMaterial, attrs );
+```
+
+Manually-created `RenderAttributes` objects clean up their native memory asynchronously on the main thread.
+
+## RenderTarget
+
+`RenderTarget` wraps a color texture and an optional depth texture for off-screen rendering.
+
+<ResponseField name="RenderTarget.Width" type="int">
+  Width of the render target in pixels.
+</ResponseField>
+
+<ResponseField name="RenderTarget.Height" type="int">
+  Height of the render target in pixels.
+</ResponseField>
+
+<ResponseField name="RenderTarget.ColorTarget" type="Texture">
+  The color texture attached to this render target.
+</ResponseField>
+
+<ResponseField name="RenderTarget.DepthTarget" type="Texture">
+  The depth texture attached to this render target. May be `null` if no depth is needed.
+</ResponseField>
+
+<ResponseField name="RenderTarget.From(Texture color, Texture depth)" type="RenderTarget (static)">
+  Creates a `RenderTarget` from existing render-target-compatible textures. Both textures must have been created with `Texture.CreateRenderTarget`.
+</ResponseField>
+
+<ResponseField name="RenderTarget.Dispose()" type="void">
+  Returns a temporary `RenderTarget` to the pool. Call this when done with a target obtained from `Graphics.GrabFrameTexture` or `Graphics.GrabDepthTexture` if not relying on automatic pool return.
+</ResponseField>
+
+## ComputeShader
+
+`ComputeShader` runs a shader program on the GPU outside the standard rendering pipeline. Pair it with `GpuBuffer` to exchange data between the CPU and GPU.
+
+<ResponseField name="ComputeShader(string path)" type="constructor">
+  Loads a compute shader from the given asset path.
+
+  <Expandable title="Parameters">
+    <ParamField path="path" type="string" required>
+      Path to the compute shader asset, e.g. `"shaders/my_compute.shader"`.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="ComputeShader.Attributes" type="RenderAttributes">
+  The `RenderAttributes` bag for this shader. Set input and output buffers here before calling `Dispatch`.
+</ResponseField>
+
+<ResponseField name="ComputeShader.Dispatch(int threadsX, int threadsY, int threadsZ)" type="void">
+  Dispatches the compute shader. Thread counts are automatically divided by the thread group size declared in the shader.
+
+  When called **inside** a graphics context the dispatch runs asynchronously. When called **outside** a graphics context it runs immediately.
+
+  <Expandable title="Parameters">
+    <ParamField path="threadsX" type="int">
+      Number of threads to dispatch in X. Defaults to 32.
+    </ParamField>
+    <ParamField path="threadsY" type="int">
+      Number of threads to dispatch in Y. Defaults to 32.
+    </ParamField>
+    <ParamField path="threadsZ" type="int">
+      Number of threads to dispatch in Z. Defaults to 32.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="ComputeShader.DispatchWithAttributes(RenderAttributes attributes, int threadsX, int threadsY, int threadsZ)" type="void">
+  Dispatches with an explicit `RenderAttributes` bag instead of the shader's built-in `Attributes` property.
+</ResponseField>
+
+<ResponseField name="ComputeShader.DispatchIndirect(GpuBuffer indirectBuffer, uint indirectElementOffset)" type="void">
+  Reads dispatch thread group counts from a GPU buffer of type `GpuBuffer.UsageFlags.IndirectDrawArguments`. The buffer's element size must be 12 bytes.
+
+  <Expandable title="Parameters">
+    <ParamField path="indirectBuffer" type="GpuBuffer" required>
+      Buffer containing `(x, y, z)` dispatch group counts as three `uint32` values.
+    </ParamField>
+    <ParamField path="indirectElementOffset" type="uint">
+      Element index into the buffer (not a byte offset). Defaults to 0.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+## GpuBuffer
+
+`GpuBuffer` and the generic `GpuBuffer<T>` wrap a GPU-side memory buffer for use with compute shaders and custom rendering. Use `SetData` to upload from the CPU and `GetData` to read back.
+
+### Construction
+
+<ResponseField name="GpuBuffer(int elementCount, int elementSize, UsageFlags flags, string debugName)" type="constructor">
+  Creates an untyped buffer.
+
+  <Expandable title="Parameters">
+    <ParamField path="elementCount" type="int" required>
+      Number of elements the buffer holds.
+    </ParamField>
+    <ParamField path="elementSize" type="int" required>
+      Size of a single element in bytes. Must be divisible by 4 for `Structured` buffers, and 2 or 4 for `Index` buffers.
+    </ParamField>
+    <ParamField path="flags" type="UsageFlags">
+      Buffer usage type. Defaults to `UsageFlags.Structured`.
+    </ParamField>
+    <ParamField path="debugName" type="string">
+      Optional label shown in GPU profilers.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="GpuBuffer&lt;T&gt;(int elementCount, UsageFlags flags, string debugName)" type="constructor">
+  Creates a typed buffer. `T` must be a blittable struct. Element size is inferred from `sizeof(T)`.
+</ResponseField>
+
+### Properties
+
+<ResponseField name="GpuBuffer.ElementCount" type="int">
+  Number of elements allocated in the buffer.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.ElementSize" type="int">
+  Size in bytes of a single element.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.Usage" type="UsageFlags">
+  The usage flags the buffer was created with.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.IsValid" type="bool">
+  `true` when the native GPU handle is valid and the buffer has not been disposed.
+</ResponseField>
+
+### Data transfer
+
+<ResponseField name="GpuBuffer.SetData&lt;T&gt;(Span&lt;T&gt; data, int elementOffset)" type="void">
+  Synchronously uploads data from a `Span<T>` to the GPU. Blocks until the upload completes.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.SetData&lt;T&gt;(List&lt;T&gt; data, int elementOffset)" type="void">
+  Same as the `Span` overload but accepts a `List<T>`.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.GetData&lt;T&gt;(Span&lt;T&gt; data)" type="void">
+  Synchronously downloads all buffer data from the GPU. **Blocks the CPU** until the read is complete.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.GetData&lt;T&gt;(Span&lt;T&gt; data, int start, int count)" type="void">
+  Downloads a range of elements from the GPU.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.GetDataAsync&lt;T&gt;(Action&lt;ReadOnlySpan&lt;T&gt;&gt; callback)" type="void">
+  Asynchronously reads the full buffer and invokes `callback` with the data. The `ReadOnlySpan<T>` is only valid inside the callback.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.GetDataAsync&lt;T&gt;(Action&lt;ReadOnlySpan&lt;T&gt;&gt; callback, int start, int count)" type="void">
+  Asynchronously reads a range of the buffer.
+</ResponseField>
+
+### Utilities
+
+<ResponseField name="GpuBuffer.Clear(uint value)" type="void">
+  Fills the entire buffer with a repeated `uint32` value on the GPU. Defaults to `0`.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.SetCounterValue(uint counterValue)" type="void">
+  Sets the hidden atomic counter for `Append` or `Counter` structured buffers.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.CopyStructureCount(GpuBuffer destBuffer, int destBufferOffset)" type="void">
+  Copies the hidden structure count from an `Append` or `Structured` buffer into `destBuffer`.
+</ResponseField>
+
+<ResponseField name="GpuBuffer.Dispose()" type="void">
+  Destroys the GPU buffer. Must be called on the main thread. After disposal `IsValid` returns `false`.
+</ResponseField>
+
+### UsageFlags
+
+| Flag | HLSL mapping | Notes |
+|------|-------------|-------|
+| `Structured` | `StructuredBuffer<T>` / `RWStructuredBuffer<T>` | Default. Element size must be 4-byte aligned. |
+| `Index` | Index buffer | Element size must be 2 or 4 bytes. |
+| `Append` | `AppendStructuredBuffer<T>` | Supports atomic append and hidden counter. |
+| `Counter` | `RWStructuredBuffer<T>` with counter | Supports `SetCounterValue`. |
+| `ByteAddress` | `ByteAddressBuffer` | Raw byte-addressable reads. |
+| `IndirectDrawArguments` | Indirect dispatch/draw args | Required for `DispatchIndirect`. Element size must be 12 bytes. |
+
+## Usage examples
+
+<CodeGroup>
+
+```csharp Blit with a post-process shader
+// In SceneCustomObject.OnRender
+public override void OnRender()
+{
+    if ( !Graphics.IsActive ) return;
+
+    Graphics.GrabFrameTexture( "FrameTexture" );
+
+    Graphics.Blit( myPostMaterial );
+}
+```
+
+```csharp Render to texture
+// Bind a custom render target
+Graphics.RenderTarget = myRenderTarget;
+Graphics.Clear( Color.Black );
+
+// Draw geometry here...
+Graphics.Blit( sceneMaterial );
+
+// Restore default framebuffer
+Graphics.RenderTarget = null;
+```
+
+```csharp Compute shader with GpuBuffer
+var buffer = new GpuBuffer<float>( 1024 );
+
+var shader = new ComputeShader( "shaders/fill.shader" );
+shader.Attributes.Set( "OutputBuffer", buffer );
+shader.Dispatch( 1024, 1, 1 );
+
+// Read back results
+var results = new float[1024];
+buffer.GetData( results.AsSpan() );
+buffer.Dispose();
+```
+
+```csharp Setting render attributes
+// Pass a custom parameter to a material
+Graphics.Attributes.Set( "WaveSpeed", 2.5f );
+Graphics.Attributes.Set( "WaveTexture", oceanTexture );
+
+Graphics.Blit( oceanMaterial );
+```
+
+</CodeGroup>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Rendering guide" icon="paintbrush" href="/guides/rendering">
+    How to write custom render passes and post-processing effects in s&box.
+  </Card>
+  <Card title="Shaders guide" icon="code" href="/guides/shaders">
+    Writing and compiling HLSL shaders with the s&box shader system.
+  </Card>
+  <Card title="Camera component" icon="camera" href="/api/camera-component">
+    The `CameraComponent` API for setting up scene views.
+  </Card>
+  <Card title="Game class" icon="gamepad" href="/api/game-class">
+    Global game state and active scene access.
+  </Card>
+</CardGroup>

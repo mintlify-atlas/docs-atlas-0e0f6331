@@ -1,0 +1,339 @@
+---
+title: 'Networking API — RPCs, sync, connections, and lobbies'
+description: 'Reference for s&box networking: Rpc.Broadcast, Rpc.Host, Rpc.Owner, the [Sync] attribute, SyncFlags, NetworkFlags, and lobby and connection management.'
+keywords: ['Networking', 'RPC', 'Sync', 'HostSync', 'NetworkObject', 'NetworkFlags', 'lobby', 'connection', 'Rpc.Broadcast']
+---
+
+The s&box networking API is split across three layers: the `Networking` static class for session management, the `Rpc` static class and its nested attributes for remote procedure calls, and the `[Sync]` attribute for automatic property synchronization. This page covers all three layers with their real signatures taken from source.
+
+<Note>
+  `Networking.IsHost` returns `true` even in a local single-player session.
+  Use `Networking.IsActive` to check whether a real multiplayer session exists.
+</Note>
+
+## Networking static class
+
+### Session state
+
+<ResponseField name="Networking.IsHost" type="bool">
+  `true` if this peer is the host of the current session, or if no networked session exists (local play).
+</ResponseField>
+
+<ResponseField name="Networking.IsClient" type="bool">
+  `true` if this peer is connected to a server and is **not** the host.
+</ResponseField>
+
+<ResponseField name="Networking.IsActive" type="bool">
+  `true` when a `NetworkSystem` instance is active — i.e. a real multiplayer session exists.
+</ResponseField>
+
+<ResponseField name="Networking.IsConnecting" type="bool">
+  `true` while the initial connection handshake is in progress.
+</ResponseField>
+
+<ResponseField name="Networking.MaxPlayers" type="int">
+  The maximum number of players allowed in the current session. Set by the host via `LobbyConfig`.
+</ResponseField>
+
+<ResponseField name="Networking.ServerName" type="string">
+  The display name of the server. Setting this on the host propagates the new name to all connected clients.
+</ResponseField>
+
+<ResponseField name="Networking.MapName" type="string">
+  The name of the map currently in use on the server.
+</ResponseField>
+
+<ResponseField name="Networking.HostStats" type="HostStats">
+  Live statistics from the host including bandwidth usage and frame rate. Returns `default` when not connected.
+</ResponseField>
+
+### Lobby management
+
+<ResponseField name="Networking.CreateLobby(LobbyConfig config)" type="void">
+  Creates a Steam lobby using the provided configuration. Throws if called outside a game context or if the session is already active.
+
+  <Expandable title="Parameters">
+    <ParamField path="config" type="LobbyConfig" required>
+      Configuration object. Key fields include `MaxPlayers`, `Name`, and `Privacy` (`LobbyPrivacy.Public`, `LobbyPrivacy.FriendsOnly`, `LobbyPrivacy.Private`).
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="Networking.JoinBestLobby(string ident)" type="Task&lt;bool&gt;">
+  Queries available lobbies for the given game ident and connects to the most-populated one. Returns `true` on success.
+</ResponseField>
+
+<ResponseField name="Networking.Connect(string target)" type="void">
+  Connects to a server. `target` can be a Steam ID (as a `ulong` string), an IP address, or `"local"` for a local TCP connection.
+</ResponseField>
+
+<ResponseField name="Networking.Connect(ulong steamid)" type="void">
+  Connects directly to a peer by Steam ID.
+</ResponseField>
+
+<ResponseField name="Networking.TryConnectSteamId(SteamId steamId, int retries)" type="Task&lt;bool&gt;">
+  Attempts to connect to a Steam lobby or peer, retrying up to `retries` times.
+</ResponseField>
+
+<ResponseField name="Networking.Disconnect()" type="void">
+  Disconnects from the current session and tears down the `NetworkSystem`.
+</ResponseField>
+
+### Server data
+
+<ResponseField name="Networking.SetData(string key, string value)" type="void">
+  Sets a key/value pair on the server that other players can query when browsing lobbies. Keep keys and values short — Steam enforces a character limit on server tags.
+</ResponseField>
+
+<ResponseField name="Networking.GetData(string key, string defaultValue)" type="string">
+  Gets a server data value set by `SetData`. Returns `defaultValue` if the key is not set.
+</ResponseField>
+
+## RPC attributes
+
+RPCs let you call a method on one peer from another. Decorate a method with one of the `Rpc.*` attributes — the engine code-generates the network dispatch automatically.
+
+### Rpc.Broadcast
+
+```csharp
+[Rpc.Broadcast]
+public void OnPlayerDied()
+{
+    // Called on every connected client including the host
+}
+```
+
+<ResponseField name="[Rpc.Broadcast]" type="attribute">
+  The method runs on **all** connected clients (and the host). Use for events that every client needs to react to — sound effects, score updates, particle spawns.
+
+  <Expandable title="Constructor parameters">
+    <ParamField path="flags" type="NetFlags">
+      Optional. Defaults to `NetFlags.Reliable`. Pass `NetFlags.Unreliable` for high-frequency calls where occasional drops are acceptable.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+### Rpc.Host
+
+```csharp
+[Rpc.Host]
+public void RequestPickup( GameObject item )
+{
+    // Only runs on the host — validate and process the request here
+}
+```
+
+<ResponseField name="[Rpc.Host]" type="attribute">
+  The method runs only on the **host**. Use this when a client needs to ask the host to perform an authoritative action (picking up an item, spending currency, validating a move).
+</ResponseField>
+
+### Rpc.Owner
+
+```csharp
+[Rpc.Owner]
+public void OnTakeDamage( float amount )
+{
+    // Runs on the owner of this GameObject (or the host if unowned)
+}
+```
+
+<ResponseField name="[Rpc.Owner]" type="attribute">
+  The method runs on the **owner** of the `GameObject`, or on the host when the object is unowned. Use this to send authoritative state to the client who controls a particular object.
+</ResponseField>
+
+### RPC context
+
+Inside an RPC method you can inspect who invoked it:
+
+<ResponseField name="Rpc.Caller" type="Connection">
+  The `Connection` that triggered this RPC call. Read this inside an RPC method to identify the sender.
+</ResponseField>
+
+<ResponseField name="Rpc.CallerId" type="Guid">
+  The `Guid` of the calling connection. Equivalent to `Rpc.Caller.Id`.
+</ResponseField>
+
+<ResponseField name="Rpc.Calling" type="bool">
+  `true` when the current execution context is inside an RPC callback from a remote connection.
+</ResponseField>
+
+### Filtering recipients
+
+Use `Rpc.FilterInclude` or `Rpc.FilterExclude` to narrow the recipient set for any `Rpc.Broadcast` call within the scope:
+
+```csharp
+// Send only to a specific connection
+using ( Rpc.FilterInclude( targetConnection ) )
+{
+    SendSecretMessage( "only you can see this" );
+}
+
+// Send to everyone except one connection
+using ( Rpc.FilterExclude( spectatorConnection ) )
+{
+    AnnounceRoundStart();
+}
+```
+
+<ResponseField name="Rpc.FilterInclude(IEnumerable&lt;Connection&gt; connections)" type="IDisposable">
+  Restricts RPC recipients to the provided connections for the duration of the `using` block.
+</ResponseField>
+
+<ResponseField name="Rpc.FilterInclude(Predicate&lt;Connection&gt; predicate)" type="IDisposable">
+  Restricts RPC recipients to connections that satisfy the predicate.
+</ResponseField>
+
+<ResponseField name="Rpc.FilterInclude(Connection connection)" type="IDisposable">
+  Restricts RPC recipients to a single connection.
+</ResponseField>
+
+<ResponseField name="Rpc.FilterExclude(IEnumerable&lt;Connection&gt; connections)" type="IDisposable">
+  Excludes the provided connections from receiving the RPC.
+</ResponseField>
+
+<ResponseField name="Rpc.FilterExclude(Predicate&lt;Connection&gt; predicate)" type="IDisposable">
+  Excludes connections that satisfy the predicate.
+</ResponseField>
+
+<ResponseField name="Rpc.FilterExclude(Connection connection)" type="IDisposable">
+  Excludes a single connection from receiving the RPC.
+</ResponseField>
+
+## [Sync] attribute
+
+`[Sync]` marks a property on a networked component for automatic synchronization from the owner to all other clients. The engine intercepts the property setter and getter at compile time via code generation.
+
+```csharp
+public class PlayerComponent : Component
+{
+    [Sync] public int Health { get; set; }
+
+    [Sync( SyncFlags.Interpolate )] public Vector3 Velocity { get; set; }
+
+    [Sync( SyncFlags.FromHost )] public string TeamName { get; set; }
+}
+```
+
+<ResponseField name="[Sync]" type="attribute">
+  Synchronizes the property from the **owner** to all other clients.
+
+  <Expandable title="Constructor parameters">
+    <ParamField path="flags" type="SyncFlags">
+      Optional flags controlling synchronization behavior.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+### SyncFlags
+
+<ResponseField name="SyncFlags.FromHost" type="flag">
+  The **host** owns the value and propagates it to all clients. Use this for game-state properties that only the host should write, such as team assignments or round timers.
+
+  Previously done with the now-obsolete `[HostSync]` attribute.
+</ResponseField>
+
+<ResponseField name="SyncFlags.Query" type="flag">
+  Tells the network system to poll the property getter every tick rather than relying on the setter being called. Use this when the property value can change without an explicit setter call — for example a computed property.
+</ResponseField>
+
+<ResponseField name="SyncFlags.Interpolate" type="flag">
+  Smoothly interpolates the value between network ticks on proxy clients. Supported types: `float`, `double`, `Angles`, `Rotation`, `Transform`, `Vector3`.
+</ResponseField>
+
+## NetworkFlags
+
+`NetworkFlags` is a flags enum that configures how the transform of a `NetworkObject` is synchronized. Set it on `GameObject.Network.Flags`.
+
+| Flag | Value | Effect |
+|------|-------|--------|
+| `None` | 0 | Default: all transform components are synchronized. |
+| `NoInterpolation` | 1 | Disables network interpolation for this object. Transform changes snap immediately on proxy clients. |
+| `NoPositionSync` | 2 | Position is not synchronized over the network. |
+| `NoRotationSync` | 4 | Rotation is not synchronized over the network. |
+| `NoScaleSync` | 8 | Scale is not synchronized over the network. |
+| `NoTransformSync` | 14 | Combines `NoPositionSync`, `NoRotationSync`, and `NoScaleSync`. No transform data is sent. |
+
+```csharp
+// Sync only position — skip rotation and scale
+GameObject.Network.Flags = NetworkFlags.NoRotationSync | NetworkFlags.NoScaleSync;
+
+// Completely disable transform sync (e.g. a static prop)
+GameObject.Network.Flags = NetworkFlags.NoTransformSync;
+
+// Disable interpolation for a fast-moving projectile
+GameObject.Network.Flags = NetworkFlags.NoInterpolation;
+```
+
+<Warning>
+  Only the **host** can change `NetworkFlags` after an object has been spawned on
+  the network. Changes from clients are silently ignored.
+</Warning>
+
+## Usage examples
+
+<CodeGroup>
+
+```csharp Creating a lobby
+// In your game component
+Networking.CreateLobby( new LobbyConfig
+{
+    MaxPlayers = 16,
+    Name = "My Server",
+    Privacy = LobbyPrivacy.Public
+} );
+```
+
+```csharp Hosting state checks
+protected override void OnUpdate()
+{
+    if ( Networking.IsHost )
+    {
+        // Authoritative logic — runs only on host
+        RunRoundTimer();
+    }
+}
+```
+
+```csharp Broadcast RPC with filter
+// Send a targeted message to one player
+using ( Rpc.FilterInclude( winnerConnection ) )
+{
+    NotifyVictory( "You won!" );
+}
+
+[Rpc.Broadcast]
+private void NotifyVictory( string message )
+{
+    Log.Info( message ); // only the winner sees this
+}
+```
+
+```csharp Sync with interpolation
+public class Ball : Component
+{
+    // Interpolated position — smooth movement on proxy clients
+    [Sync( SyncFlags.Interpolate )] public Vector3 BallPosition { get; set; }
+
+    // Host-owned score
+    [Sync( SyncFlags.FromHost )] public int Score { get; set; }
+}
+```
+
+</CodeGroup>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Networking overview" icon="network-wired" href="/guides/networking-overview">
+    Host/client model, NetworkObject ownership, and lifecycle events.
+  </Card>
+  <Card title="Sync vars guide" icon="arrows-rotate" href="/guides/sync-vars">
+    Detailed walkthrough of `[Sync]`, `SyncFlags`, and ownership-aware sync.
+  </Card>
+  <Card title="RPCs guide" icon="bolt" href="/guides/rpcs">
+    Step-by-step guide to writing and calling RPCs safely.
+  </Card>
+  <Card title="Game class" icon="gamepad" href="/api/game-class">
+    Global session state and `Game.ActiveScene`.
+  </Card>
+</CardGroup>

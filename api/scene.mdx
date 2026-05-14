@@ -1,0 +1,367 @@
+---
+title: "Scene class — load, query, and physics API in s&box"
+description: "API reference for the s&box Scene class: Load, CreateObject, GetAll, FindAllWithTag, PhysicsWorld, BatchGroup, scene events, and ISceneEvent."
+keywords: ["s&box", "Scene", "SceneFile", "Load", "CreateObject", "GetAll", "FindAllWithTag", "PhysicsWorld", "BatchGroup", "ISceneEvent"]
+---
+
+`Scene` is the top-level container for all `GameObject`s in s&box. It extends `GameObject`, so it shares the same hierarchy and component APIs, while adding scene-level concerns: loading from disk, finding objects and components across the entire hierarchy, physics world access, and scene events. This page documents the public API you interact with at runtime.
+
+<Note>
+  The active scene is always accessible via `Game.ActiveScene`. Most of the time you get a `Scene` reference through `Component.Scene` or `GameObject.Scene`.
+</Note>
+
+---
+
+## Static members
+
+<ResponseField name="Scene.All" type="IEnumerable&lt;Scene&gt;">
+  All active, non-editor scenes currently loaded. Useful when running multiple additive scenes simultaneously.
+
+  ```csharp
+  foreach (var scene in Scene.All)
+  {
+      Log.Info(scene.Name);
+  }
+  ```
+</ResponseField>
+
+---
+
+## Key properties
+
+<ResponseField name="IsEditor" type="bool">
+  `true` when this is an editor scene (used for editing in the tooling, not for gameplay). Components with `ExecuteInEditor` still run; all others do not.
+</ResponseField>
+
+<ResponseField name="IsValid" type="bool">
+  `true` as long as the scene has not been destroyed. A destroyed scene has no `SceneWorld`.
+</ResponseField>
+
+<ResponseField name="IsLoading" type="bool">
+  `true` while loading tasks registered by `ISceneLoadingEvents.OnLoad` are still pending. The loading screen remains visible while this is `true`.
+</ResponseField>
+
+<ResponseField name="Source" type="GameResource">
+  The `SceneFile` resource this scene was last loaded from, or `null` if the scene was created in code.
+</ResponseField>
+
+<ResponseField name="WantsSystemScene" type="bool">
+  When `true` (the default), the project's system scene is additively loaded on top of this scene. Set to `false` for scenes that should not inherit system-scene content (e.g. bare menu scenes).
+</ResponseField>
+
+<ResponseField name="PhysicsWorld" type="PhysicsWorld">
+  The physics simulation for this scene. Lazily created on first access. Use it to configure gravity, run trace queries, and access physics bodies.
+
+  ```csharp
+  Scene.PhysicsWorld.Gravity = Vector3.Down * 500f;
+  ```
+</ResponseField>
+
+<ResponseField name="SceneWorld" type="SceneWorld">
+  The render world associated with this scene. Renderable `SceneObject`s (models, lights, etc.) are registered here.
+</ResponseField>
+
+<ResponseField name="RenderAttributes" type="RenderAttributes">
+  Global render attributes accessible by any renderable in this scene. Use to pass per-scene shader parameters.
+</ResponseField>
+
+<ResponseField name="Directory" type="GameObjectDirectory">
+  Internal index of all `GameObject`s and components in the scene. Prefer `FindAllWithTag`, `GetAll<T>`, and `Get<T>` over accessing this directly.
+</ResponseField>
+
+<ResponseField name="Volumes" type="VolumeSystem">
+  A fast lookup system for components that implement a volume (bounding box). Use `Volumes.FindAll<T>(bounds)` to query overlapping volumes efficiently.
+</ResponseField>
+
+---
+
+## Constructor
+
+```csharp
+public Scene()
+```
+
+Creates a new empty scene. You rarely need to call this directly in game code — instead load a `SceneFile` via `Game.ChangeScene()` or call `Load()` on the active scene.
+
+---
+
+## Loading a scene
+
+<Warning>
+  `Load()` and `LoadFromFile()` load content into the current scene object. They do **not** replicate the change to other players in a multiplayer session. Use `Game.ChangeScene()` to change the scene for all connected clients.
+</Warning>
+
+### Load(GameResource)
+
+```csharp
+public virtual bool Load(GameResource resource)
+```
+
+Loads a `SceneFile` resource into this scene. Clears existing content unless the resource is an additive load.
+
+<ParamField path="resource" type="GameResource" required>
+  A `SceneFile` obtained from `ResourceLibrary` or a `[Property]` reference.
+</ParamField>
+
+```csharp
+[Property] public SceneFile NextScene { get; set; }
+
+void GoToNextScene()
+{
+    Game.ActiveScene.Load(NextScene);
+}
+```
+
+---
+
+### Load(SceneLoadOptions)
+
+```csharp
+public bool Load(SceneLoadOptions options)
+```
+
+Full-control overload. `SceneLoadOptions` lets you configure additive loading, system scene suppression, and the loading screen.
+
+```csharp
+var opts = new SceneLoadOptions();
+opts.IsAdditive = true;
+opts.SetScene("scenes/village.scene");
+Game.ActiveScene.Load(opts);
+```
+
+---
+
+### LoadFromFile
+
+```csharp
+public bool LoadFromFile(string filename)
+```
+
+Loads a scene from a resource path string.
+
+<ParamField path="filename" type="string" required>
+  Resource path, e.g. `"scenes/main.scene"`.
+</ParamField>
+
+---
+
+## Creating GameObjects
+
+### CreateObject
+
+```csharp
+public GameObject CreateObject(bool enabled = true)
+```
+
+Creates a new `GameObject` parented to this scene. This method pushes the scene as the active scene for the duration of construction, so components created inside the constructor target the correct scene even when called from an inactive scene context.
+
+<ParamField path="enabled" type="bool" default="true">
+  Whether the new object starts enabled.
+</ParamField>
+
+```csharp
+var go = Game.ActiveScene.CreateObject();
+go.Name = "Spawned Object";
+go.AddComponent<MyBehaviour>();
+```
+
+---
+
+## Finding GameObjects and components
+
+### GetAll&lt;T&gt;
+
+```csharp
+public IEnumerable<T> GetAll<T>()
+public void GetAll<T>(List<T> target)
+```
+
+Returns all active objects in the scene that implement or extend `T`. Works for components, interfaces, and `GameObjectSystem` subtypes. The results come from a fast type-indexed cache — this is the preferred way to iterate over all components of a given type.
+
+```csharp
+// Find all active Rigidbody components in the scene
+foreach (var rb in Scene.GetAll<Rigidbody>())
+{
+    rb.ApplyForce(Vector3.Up * 100f);
+}
+```
+
+The list overload avoids allocation when called frequently:
+
+```csharp
+var lights = new List<PointLight>();
+Scene.GetAll(lights);
+```
+
+---
+
+### Get&lt;T&gt;
+
+```csharp
+public T Get<T>()
+```
+
+Returns the first active object of type `T` in the scene, or `default` when none is found. Useful for singletons and global systems.
+
+```csharp
+var gameManager = Scene.Get<GameManager>();
+```
+
+---
+
+### FindAllWithTag
+
+```csharp
+public IEnumerable<GameObject> FindAllWithTag(string tag)
+```
+
+Returns all `GameObject`s in the scene that have the given tag (including inherited tags from ancestors).
+
+```csharp
+foreach (var enemy in Scene.FindAllWithTag("enemy"))
+{
+    enemy.Destroy();
+}
+```
+
+---
+
+### FindAllWithTags
+
+```csharp
+public IEnumerable<GameObject> FindAllWithTags(IEnumerable<string> tags)
+```
+
+Returns all `GameObject`s that have **all** of the specified tags.
+
+```csharp
+var heavyEnemies = Scene.FindAllWithTags(["enemy", "heavy"]);
+```
+
+---
+
+## Scene events
+
+### RunEvent&lt;T&gt;
+
+```csharp
+public override void RunEvent<T>(Action<T> action, FindMode find = FindMode.EnabledInSelfAndDescendants)
+```
+
+Calls `action` on every enabled object in the scene that implements interface `T`. Uses the fast type index — preferred over iterating `GetAll<T>()` manually.
+
+```csharp
+Scene.RunEvent<IPlayerEvents>(x => x.OnRoundStart());
+```
+
+---
+
+### ISceneEvent&lt;T&gt;
+
+`ISceneEvent<T>` provides static helper methods so your event interface can post to the entire scene without needing a direct `Scene` reference.
+
+```csharp
+// Declare your event interface
+public interface IDamageEvents : ISceneEvent<IDamageEvents>
+{
+    void OnDamageTaken(GameObject victim, float amount);
+}
+
+// Post from anywhere
+IDamageEvents.Post(x => x.OnDamageTaken(this.GameObject, 50f));
+
+// Post to a specific GameObject and its descendants only
+IDamageEvents.PostToGameObject(targetGo, x => x.OnDamageTaken(targetGo, 50f));
+```
+
+<ResponseField name="ISceneEvent.Post(Action&lt;T&gt; action)" type="static void">
+  Broadcasts the event to the entire active scene.
+</ResponseField>
+
+<ResponseField name="ISceneEvent.PostToGameObject(GameObject go, Action&lt;T&gt; action, FindMode find)" type="static void">
+  Broadcasts the event to a specific `GameObject` and optionally its descendants.
+</ResponseField>
+
+---
+
+## Batching
+
+### BatchGroup
+
+```csharp
+public IDisposable BatchGroup()
+```
+
+Collects `OnEnabled`/`OnDisabled` callbacks and network spawn messages created inside the scope and dispatches them in a deterministic order when the scope is disposed. Use when spawning multiple objects at once to ensure they can find each other during `OnAwake`/`OnEnabled`.
+
+```csharp
+using (Scene.BatchGroup())
+{
+    var a = new GameObject("A");
+    a.AddComponent<ComponentA>();
+
+    var b = new GameObject("B");
+    b.AddComponent<ComponentB>();
+    // ComponentA and ComponentB can reference each other in OnEnabled
+}
+```
+
+---
+
+### Push
+
+```csharp
+public IDisposable Push()
+```
+
+Sets this scene as `Game.ActiveScene` for the duration of the scope. Automatically restored when the scope is disposed. Used internally by many engine methods.
+
+```csharp
+using (myScene.Push())
+{
+    // Game.ActiveScene == myScene here
+    var go = new GameObject("Temp");
+}
+```
+
+---
+
+## Lifecycle
+
+### Destroy
+
+```csharp
+public override void Destroy()
+```
+
+Tears down the scene: clears all `GameObject`s and components, deletes the `PhysicsWorld` and `SceneWorld`, and removes the scene from `Scene.All`. After this call, `IsValid` is `false`. Do not use the scene reference after calling `Destroy()`.
+
+---
+
+## Loading screen and tasks
+
+When a scene loads, registered `ISceneLoadingEvents.OnLoad` handlers can return a `Task` to keep the loading screen visible until async work completes (e.g. generating a NavMesh, downloading content).
+
+<ResponseField name="IsLoading" type="bool">
+  `true` while loading tasks are still pending.
+</ResponseField>
+
+<ResponseField name="StartLoading()" type="void">
+  Begins the loading task tracking loop. Called automatically when `Load()` is invoked outside of the editor.
+</ResponseField>
+
+---
+
+## See also
+
+<CardGroup cols={3}>
+  <Card title="GameObject" icon="cube" href="/api/gameobject">
+    The fundamental scene object that components attach to.
+  </Card>
+  <Card title="Component" icon="puzzle-piece" href="/api/component">
+    The base class for all game scripts.
+  </Card>
+  <Card title="Physics" icon="atom" href="/guides/physics">
+    Guide to using `PhysicsWorld`, traces, and rigidbodies.
+  </Card>
+</CardGroup>

@@ -1,0 +1,256 @@
+---
+title: "Rendering Pipeline: Camera, Graphics & Post-Processing"
+description: "How s&box renders a frame: CameraComponent setup, RenderAttributes for shader data, the Graphics class API, post-processing, and scene object flags."
+keywords: ["s&box", "rendering", "CameraComponent", "RenderAttributes", "Graphics", "post-processing", "SceneObject"]
+---
+
+The s&box rendering pipeline starts with a `CameraComponent`, collects scene objects, runs them through the engine's layered render passes, and finally applies post-processing effects. This page explains how each piece of the pipeline works and how you can hook into it from C#.
+
+## CameraComponent
+
+`CameraComponent` is the component that drives rendering for a scene. Every active scene needs at least one. It wraps an internal `SceneCamera` and pushes the scene through the render pipeline each frame.
+
+### Key properties
+
+| Property | Default | Description |
+|---|---|---|
+| `FieldOfView` | `60` | Horizontal or vertical FOV in degrees (controlled by `FovAxis`). |
+| `ZNear` | `10` | Near clip plane. Values below 5 produce z-fighting artefacts. |
+| `ZFar` | `10000` | Far clip plane. Balance with `ZNear` for your game's scale. |
+| `IsMainCamera` | `true` | Whether this camera is the primary game camera. |
+| `Priority` | `1` | Higher values render on top when multiple cameras are active. |
+| `Orthographic` | `false` | Switch to orthographic projection. Requires `OrthographicHeight`. |
+| `Viewport` | `(0,0,1,1)` | Normalised screen rect this camera renders into. |
+| `RenderTags` | empty | Include only objects with these tags. Empty = include all. |
+| `RenderExcludeTags` | empty | Exclude objects that have any of these tags. |
+| `RenderTexture` | `null` | Assign a `RenderTextureAsset` to render into a texture instead of the screen. |
+
+### Rendering to a texture
+
+You can redirect a camera to render into any `Texture` created as a render target.
+
+```csharp
+// Create a render-target texture, then assign it
+var tex = Texture.CreateRenderTarget()
+    .WithSize( 1024, 1024 )
+    .WithFormat( ImageFormat.Default )
+    .Create();
+
+Camera.RenderTarget = tex;
+```
+
+You can also call `CameraComponent.RenderToTexture` to perform an immediate off-screen render without permanently redirecting the camera:
+
+```csharp
+bool success = Camera.RenderToTexture( myTexture );
+```
+
+### Coordinate helpers
+
+`CameraComponent` has several helpers for converting between world space and screen space:
+
+```csharp
+// World position → normalised screen coordinate (0–1)
+Vector2 screenNorm = Camera.PointToScreenNormal( worldPos );
+
+// World position → pixel position
+Vector2 pixels = Camera.PointToScreenPixels( worldPos );
+
+// Screen pixel → world-space ray
+Ray ray = Camera.ScreenPixelToRay( Mouse.Position );
+
+// BBox in world → screen rect
+Rect screenRect = Camera.BBoxToScreenPixels( myBBox, out bool isBehind );
+
+// Screen pixel → point on near frustum plane
+Vector3 worldPoint = Camera.ScreenToWorld( screenPixel );
+```
+
+### Post-processing
+
+Post-processing is enabled by default (`EnablePostProcessing = true`). You can anchor the post-process volume lookup to a different position than the camera itself:
+
+```csharp
+Camera.PostProcessAnchor = myGameObject; // volumes sampled from this position
+Camera.EnablePostProcessing = false;     // disable entirely
+```
+
+The camera automatically collects bloom, auto-exposure, volumetric fog, and cubemap fog from scene volumes and components when `ClearFlags` includes `ClearFlags.Color`.
+
+<Note>
+  The old render hook API (`AddHookAfterOpaque`, `AddHookAfterTransparent`, etc.) is obsolete as of mid-2025. Use `CommandList` instead for custom render stages.
+</Note>
+
+---
+
+## RenderAttributes
+
+`RenderAttributes` is a typed key-value store that passes data from C# to shaders. You set values in C# and read them in HLSL using the `Attribute(...)` annotation.
+
+### Setting values
+
+```csharp
+var attrs = new RenderAttributes();
+
+// Primitives
+attrs.Set( "MyFloat", 0.5f );
+attrs.Set( "MyColor", new Vector4( 1, 0, 0, 1 ) );
+attrs.Set( "MyFlag", true );
+
+// Textures
+attrs.Set( "MyTexture", someTexture );
+
+// Structured data (constant buffer)
+attrs.SetData( "MyStruct", myUnmanagedStruct );
+```
+
+### Shader combos
+
+Combos are compile-time shader permutations toggled at runtime:
+
+```csharp
+attrs.SetCombo( "D_TRANSLUCENT", 1 );
+attrs.SetComboEnum( "D_MY_MODE", MyModeEnum.Fast );
+
+// Read back
+int val = attrs.GetComboInt( "D_TRANSLUCENT" );
+bool on = attrs.GetComboBool( "D_MY_FLAG" );
+```
+
+### Reading values back
+
+```csharp
+float f    = attrs.GetFloat( "MyFloat", defaultValue: 0f );
+Vector3 v  = attrs.GetVector( "MyVec", Vector3.Zero );
+Texture t  = attrs.GetTexture( "MyTexture" );
+Matrix m   = attrs.GetMatrix( "MyMatrix" );
+```
+
+### Accessing attributes inside a render pass
+
+During a render callback, `Graphics.Attributes` gives you the current context's attributes. Changes you make here persist only for the current render block:
+
+```csharp
+Graphics.Attributes.Set( "FrameTime", Time.Delta );
+```
+
+### Binding in HLSL
+
+```hlsl
+// float attribute
+float g_flMyFloat < Attribute( "MyFloat" ); >;
+
+// Texture attribute
+Texture2D g_tMyTexture < Attribute( "MyTexture" ); SrgbRead( false ); >;
+```
+
+---
+
+## Graphics class
+
+`Graphics` is a static class that exposes the active render context. It is only valid inside a render callback — accessing it outside one throws an exception.
+
+### Viewport and render target
+
+```csharp
+// Read or set the current viewport rect (pixels)
+Rect vp = Graphics.Viewport;
+Graphics.Viewport = new Rect( 0, 0, 512, 512 );
+
+// Redirect rendering to a texture for this block
+Graphics.RenderTarget = myRenderTarget;
+
+// Restore default target
+Graphics.RenderTarget = null;
+
+// Clear current target
+Graphics.Clear( Color.Black, clearColor: true, clearDepth: true, clearStencil: true );
+```
+
+### Camera state
+
+```csharp
+Transform camTx  = Graphics.CameraTransform;
+Vector3   camPos = Graphics.CameraPosition;
+Rotation  camRot = Graphics.CameraRotation;
+float     fov    = Graphics.FieldOfView;
+Frustum   f      = Graphics.Frustum;
+bool      active = Graphics.IsActive;
+```
+
+### Frame and depth texture capture
+
+You can grab a snapshot of the framebuffer or depth buffer and make it available to materials as a named attribute:
+
+```csharp
+// Grab colour buffer (optionally generate mips for blur effects)
+RenderTarget frame = Graphics.GrabFrameTexture( "FrameTexture",
+    renderAttributes: null,
+    downsampleMethod: DownsampleMethod.GaussianBlur,
+    maxMips: 4 );
+
+// Grab depth buffer
+RenderTarget depth = Graphics.GrabDepthTexture( "DepthTexture" );
+```
+
+Both captured textures are pooled and released automatically at the end of the render scope.
+
+### Texture copy
+
+```csharp
+// Same format and size required
+Graphics.CopyTexture( srcTexture, dstTexture );
+
+// Copy a specific mip or array slice
+Graphics.CopyTexture( src, dst, srcMipSlice: 0, srcArraySlice: 0, dstMipSlice: 0, dstArraySlice: 0 );
+```
+
+### Lighting setup
+
+```csharp
+// Populate per-object lighting into target attributes
+Graphics.SetupLighting( sceneObject, targetAttributes );
+```
+
+### Primitive types
+
+The `Graphics.PrimitiveType` enum lists all supported draw topologies:
+
+| Value | Description |
+|---|---|
+| `Points` | Individual point sprites |
+| `Lines` | Disconnected line segments |
+| `LineStrip` | Connected line chain |
+| `Triangles` | Standard triangle list |
+| `TriangleStrip` | Triangle strip |
+| `*WithAdjacency` | Variants with geometry shader adjacency data |
+
+---
+
+## Layer types
+
+`Graphics.LayerType` tells you which render layer is currently executing. The engine calls render callbacks once per layer:
+
+```csharp
+if ( Graphics.LayerType == SceneLayerType.Opaque )
+{
+    // draw opaque geometry
+}
+```
+
+<Tip>
+  If you are unsure which layer your draw call should live in, use `SceneLayerType.Opaque` for solid geometry and `SceneLayerType.Translucent` for anything with alpha.
+</Tip>
+
+---
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Custom shaders" icon="code" href="/guides/shaders">
+    Write HLSL shaders, compute shaders, and ray-tracing shaders.
+  </Card>
+  <Card title="UI panels" icon="window-restore" href="/guides/ui-panels">
+    Build screen and world-space UI with the Panel system.
+  </Card>
+</CardGroup>
